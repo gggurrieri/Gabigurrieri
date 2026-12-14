@@ -6,13 +6,13 @@ export function crearDbMemoria({ modelos, zonas, config }) {
   const eventos = new Map();
   let numero = 100;
   const db = {
-    pedidos, eventos, fallosDeActualizacion: 0, alActualizar: null, fallarTrasActualizar: 0,
+    pedidos, eventos, arrepentimientos: [], alArrepentir: null, fallosDeActualizacion: 0, alActualizar: null, fallarTrasActualizar: 0,
     async cargarCatalogo(slugs) {
       return { modelos: structuredClone(modelos.filter((m) => slugs.includes(m.slug))), zonas: structuredClone(zonas), config: structuredClone(config) };
     },
     async cargarConfig() { return structuredClone(config); },
     async insertarPedido(fila) {
-      const p = { ...structuredClone(fila), id: `id-${numero}`, numero: ++numero, pago_ref: null, pago_ref_aprobado: null, alerta: null, resultado_pago: null, email_pagado_enviado: false, version: 0 };
+      const p = { ...structuredClone(fila), id: `id-${numero}`, numero: ++numero, pago_ref: null, pago_ref_aprobado: null, alerta: null, resultado_pago: null, email_pagado_enviado: false, version: 0, entregado_en: null, creado_en: new Date().toISOString() };
       pedidos.push(p);
       return { id: p.id, numero: p.numero };
     },
@@ -42,7 +42,19 @@ export function crearDbMemoria({ modelos, zonas, config }) {
       p.email_pagado_enviado = true; p.version++;
       return true;
     },
+    async insertarArrepentimiento(fila) {
+      if (db.arrepentimientos.some((a) => a.codigo === fila.codigo)) return false;
+      db.arrepentimientos.push(structuredClone(fila));
+      return true;
+    },
+    async borrarArrepentimiento(codigo) { db.arrepentimientos = db.arrepentimientos.filter((a) => a.codigo !== codigo); },
+    async arrepentirPedido(id, version) {
+      if (db.alArrepentir) { const f = db.alArrepentir; db.alArrepentir = null; await f(); }
+      const p = pedidos.find((x) => x.id === id && x.version === version && !['cancelado', 'arrepentido'].includes(x.estado));
+      if (!p) return 0;
+      p.estado = 'arrepentido'; p.version++;
+      return 1;
+    },
   };
   return db;
 }
-

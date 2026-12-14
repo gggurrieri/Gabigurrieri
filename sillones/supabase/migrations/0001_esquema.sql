@@ -156,11 +156,13 @@ create table public.consultas (
 
 create table public.arrepentimientos (
   id uuid primary key default gen_random_uuid(),
+  codigo text not null unique check (codigo ~ '^ARR-[A-Z0-9]{6}$'),
   pedido_id uuid references public.pedidos (id) on delete set null,
   numero_pedido int,
-  nombre text not null,
-  contacto text not null,
-  motivo text not null default '',
+  email text not null,
+  motivo text not null default '' check (char_length(motivo) <= 500),
+  -- Siempre se acepta; si pasaron más de 10 días corridos desde la entrega (o la compra) se marca.
+  fuera_de_plazo boolean not null default false,
   atendido boolean not null default false,
   creado_en timestamptz not null default now()
 );

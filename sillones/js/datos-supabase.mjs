@@ -59,6 +59,15 @@ export function crearDatosSupabase(cliente, supabaseUrl, { fetch: pedir = global
       });
       return { status: resp.status, cuerpo: await resp.json().catch(() => ({})) };
     },
+    // Devuelve { status, cuerpo } sin lanzar por 4xx (404 no_encontrado, 409 ya_cancelado): la página decide qué mostrar.
+    async solicitarArrepentimiento({ numero, email, motivo }) {
+      const resp = await pedir(`${base}/functions/v1/arrepentimiento`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+        body: JSON.stringify({ numero, email, motivo }),
+      });
+      return { status: resp.status, cuerpo: await resp.json().catch(() => ({})) };
+    },
     urlFoto(path) {
       return `${base}/storage/v1/object/public/fotos/${path}`;
     },

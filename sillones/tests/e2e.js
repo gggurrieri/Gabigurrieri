@@ -304,6 +304,26 @@ function puertoAbierto(port) {
     check('Carrito vacío: mensaje', (await p.locator('main').innerText()).includes('Tu carrito está vacío'));
     check('Compra: sin errores de consola', errs.length === 0, errs.join(' | '));
 
+    /* ---------- Arrepentimiento ---------- */
+    seccion('Arrepentimiento');
+    errs = [];
+    await p.goto(BASE + 'arrepentimiento.html?demo=1');
+    await p.waitForSelector('form [name="numero"]');
+    await p.getByRole('button', { name: 'Arrepentirme de la compra' }).click();
+    check('Arrepentimiento: valida campos vacíos', (await p.locator('[data-error="numero"]').innerText()).trim().length > 0 && (await p.locator('[data-error="email"]').innerText()).trim().length > 0);
+    await p.locator('[name="numero"]').fill('1001');
+    await p.locator('[name="email"]').fill('ana@example.com');
+    await p.locator('[name="motivo"]').fill('No me convence el color');
+    await p.getByRole('button', { name: 'Arrepentirme de la compra' }).click();
+    await p.waitForSelector('[data-codigo]');
+    const codigoArr = (await p.locator('[data-codigo]').innerText()).trim();
+    check('Arrepentimiento: muestra código ARR-', /^ARR-[A-Z0-9]{6}$/.test(codigoArr), codigoArr);
+    check('Arrepentimiento: explica los próximos pasos', (await p.locator('main').innerText()).includes('Te contactaremos para coordinar la devolución'));
+    const guardado = await p.evaluate(() => JSON.parse(localStorage.getItem('dem-arrepentimientos') || '[]'));
+    check('Arrepentimiento: queda en localStorage', guardado.length === 1 && guardado[0].codigo === codigoArr && guardado[0].numero === 1001);
+    check('Arrepentimiento: sin scroll horizontal', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+    check('Arrepentimiento: sin errores de consola', errs.length === 0, errs.join(' | '));
+
   } catch (e) {
     check('el recorrido no se cae', false, e.message);
   }

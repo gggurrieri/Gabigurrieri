@@ -1,6 +1,7 @@
 // Datos de demostración: lee el JSON de demo/catalogo.json (ya cargado). Sin fetch ni window.
 // Misma interfaz que datos-supabase.mjs.
 import { validarConsulta } from '../lib/consulta.mjs';
+import { generarCodigo } from '../lib/arrepentimiento.mjs';
 
 const copiar = (x) => structuredClone(x);
 
@@ -32,6 +33,15 @@ export function crearDatosDemo(json, {
       lista.push({ ...resto, tieneFoto: !!foto, estado: 'nueva', creadoEn: new Date().toISOString() });
       storage.setItem('dem-consultas', JSON.stringify(lista));
       return { ok: true };
+    },
+    // Demo: sin servidor ni búsqueda de pedidos; la solicitud queda en localStorage['dem-arrepentimientos'].
+    async solicitarArrepentimiento({ numero, email, motivo = '' }) {
+      const codigo = generarCodigo();
+      let lista = [];
+      try { lista = JSON.parse(storage.getItem('dem-arrepentimientos') ?? '[]'); } catch { lista = []; }
+      lista.push({ codigo, numero, email, motivo, creadoEn: new Date().toISOString() });
+      storage.setItem('dem-arrepentimientos', JSON.stringify(lista));
+      return { status: 200, cuerpo: { codigo, fueraDePlazo: false } };
     },
     urlFoto(path) {
       return baseFotos + path;

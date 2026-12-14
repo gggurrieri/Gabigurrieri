@@ -228,3 +228,11 @@ main { min-height: 60vh; }
 .gracias__transferencia { padding: var(--e2); background: var(--hueso); border: 1px solid var(--linea); font-weight: 600; }
 .gracias__transferencia p { margin: 0 0 var(--e1); }
 .pago-simulado__botones { display: grid; gap: var(--e1); max-width: 360px; }
+
+/* Botón de arrepentimiento */
+.arrepentimiento { max-width: 560px; }
+.arrepentimiento__form { display: grid; gap: var(--e2); }
+.checkout__campo textarea { width: 100%; box-sizing: border-box; padding: var(--e1); border: 1px solid var(--linea); border-radius: var(--radio); font: inherit; color: var(--tinta); background: var(--papel); resize: vertical; }
+.arrepentimiento__listo { display: grid; gap: var(--e2); justify-items: start; }
+.arrepentimiento__listo p, .arrepentimiento__listo h2 { margin: 0; }
+.arrepentimiento__codigo { font-family: var(--serif); font-size: 2.2rem; letter-spacing: .12em; padding: var(--e2); border: 2px solid var(--tinta); user-select: all; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }

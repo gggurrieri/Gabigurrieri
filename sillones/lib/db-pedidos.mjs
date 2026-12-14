@@ -3,7 +3,7 @@
 // Módulo puro (no importa supabase-js), compartido con el servidor.
 import { modeloDesdeFila, zonaDesdeFila, configDesdeFilas, SELECT_MODELO } from './filas.mjs';
 
-const CAMPOS_PEDIDO = 'id, numero, token_consulta, estado, medio, cliente, total, pago_ref, pago_ref_aprobado, alerta, resultado_pago, email_pagado_enviado, version';
+const CAMPOS_PEDIDO = 'id, numero, token_consulta, estado, medio, cliente, total, pago_ref, pago_ref_aprobado, alerta, resultado_pago, email_pagado_enviado, version, entregado_en, creado_en';
 
 function comprobar({ data, error }) {
   if (error) throw new Error(`supabase: ${error.message ?? error.code ?? 'error'}`);
@@ -64,6 +64,23 @@ export function crearDbPedidos(db) {
     async marcarEmailPagado(id) {
       const filas = comprobar(await db.from('pedidos').update({ email_pagado_enviado: true }).eq('id', id).eq('email_pagado_enviado', false).select('id'));
       return filas.length === 1;
+    },
+    // ── arrepentimiento ──
+    // insert ... on conflict (codigo) do nothing → true si se insertó (false: el código ya existía).
+    async insertarArrepentimiento(fila) {
+      const filas = comprobar(await db.from('arrepentimientos')
+        .upsert(fila, { onConflict: 'codigo', ignoreDuplicates: true }).select('id'));
+      return filas.length === 1;
+    },
+    async borrarArrepentimiento(codigo) {
+      comprobar(await db.from('arrepentimientos').delete().eq('codigo', codigo));
+    },
+    // update estado = 'arrepentido' where id = ? and version = ? and estado not in (cancelado, arrepentido)
+    // → cantidad de filas actualizadas (0 si cambió en el medio o ya estaba cancelado).
+    async arrepentirPedido(id, version) {
+      const filas = comprobar(await db.from('pedidos').update({ estado: 'arrepentido' })
+        .eq('id', id).eq('version', version).not('estado', 'in', '("cancelado","arrepentido")').select('id'));
+      return filas.length;
     },
   };
 }
