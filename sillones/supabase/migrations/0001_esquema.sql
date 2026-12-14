@@ -104,17 +104,24 @@ create table public.pedidos (
   total int not null check (total >= 0),
   pago_ref text,
   alerta text,
+  -- Último resultado informado por el proveedor mientras el pedido esperaba el pago (la página de
+  -- gracias lo usa para decir "El pago no se aprobó"; un rechazo no cambia `estado`).
+  resultado_pago text check (resultado_pago in ('aprobado', 'rechazado', 'pendiente')),
+  -- Concurrencia optimista del webhook: cada update sube la versión (trigger) y el webhook
+  -- actualiza con `where id = ? and version = <leída>` (ver lib/servidor-pago.mjs).
+  version int not null default 0,
   entregado_en timestamptz,
   creado_en timestamptz not null default now(),
   actualizado_en timestamptz not null default now()
 );
 create index on public.pedidos (estado);
-create index on public.pedidos (pago_ref);
+create unique index on public.pedidos (pago_ref);  -- un pago, un pedido (varios null permitidos)
 
 create or replace function public.tocar_actualizado_en() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   new.actualizado_en = now();
+  new.version = old.version + 1;
   return new;
 end $$;
 create trigger pedidos_actualizado_en before update on public.pedidos

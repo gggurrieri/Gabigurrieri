@@ -1,0 +1,360 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { manejarCrearPago, manejarWebhook, manejarEstado } from '../lib/servidor-pago.mjs';
+import { firmarSimulado } from '../lib/pagos.mjs';
+import { sofaRoma, zonasEjemplo } from './fixtures.mjs';
+import { crearDbMemoria } from './db-memoria.mjs';
+
+const SECRETO = 'secreto-test';
+const env = {
+  ENTORNO: 'desarrollo', PAGOS_MODO: 'simulado', SIMULADO_SECRETO: SECRETO,
+  SIMULADO_URL_PANTALLA: 'https://tienda.test/dev/pago-simulado.html',
+  SITIO_URL: 'https://tienda.test/', SUPABASE_URL: 'https://proy.supabase.co',
+  EMAIL_COMERCIO: 'ventas@dem.test',
+};
+const config = { descuento_transferencia_pct: 10, retiro_habilitado: true, cbu_alias: 'dem.sillones.mp' };
+
+function crearDeps(extra = {}) {
+  const emails = [];
+  const db = crearDbMemoria({ modelos: extra.modelos ?? [sofaRoma], zonas: zonasEjemplo, config });
+  return { db, env, emails, enviarEmail: async (m) => { emails.push(m); } };
+}
+
+const cliente = { nombre: 'Ana Pérez', email: 'ana@example.com', telefono: '11 5555 6666', documento: '30123456' };
+const item = { modeloSlug: 'sofa-roma', opcionId: 'o3', telaId: 'pana', orientacion: null, cantidad: 1 };
+const cuerpoPago = (extra = {}) => ({
+  items: [item], cliente, entrega: { tipo: 'domicilio', cp: 'C1425ABC', direccion: 'Av. Siempreviva 742, CABA' },
+  medio: 'tarjeta', totalVisto: 920000, ...extra,
+});
+const post = (url, cuerpo, headers = {}) => new Request(url, {
+  method: 'POST', body: typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo),
+  headers: { 'content-type': 'application/json', ...headers },
+});
+const crear = (deps, cuerpo) => manejarCrearPago(post('https://f.test/crear-pago', cuerpo), deps);
+
+async function aviso(evento, secreto = SECRETO) {
+  const cuerpo = JSON.stringify(evento);
+  return post('https://f.test/webhook-pago', cuerpo, { 'x-firma-simulada': await firmarSimulado(secreto, cuerpo) });
+}
+const estado = (deps, q) => manejarEstado(new Request(`https://f.test/estado-pedido?${new URLSearchParams(q)}`), deps);
+
+// ───────── crear-pago ─────────
+test('crear-pago con tarjeta: crea el pedido con el precio del servidor y devuelve la URL de pago', async () => {
+  const deps = crearDeps();
+  const r = await crear(deps, cuerpoPago({ items: [{ ...item, precioUnit: 1, precio: 1 }] }));
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  const p = deps.db.pedidos[0];
+  assert.equal(j.numero, p.numero);
+  assert.match(j.token, /^[0-9a-f]{32}$/);
+  assert.equal(p.token_consulta, j.token);
+  assert.equal(p.estado, 'pendiente_pago');
+  assert.deepEqual([p.subtotal, p.envio, p.descuento, p.total], [895000, 25000, 0, 920000]);
+  assert.equal(p.items[0].precioUnit, 895000);
+  assert.equal(p.medio, 'tarjeta');
+  assert.equal(p.cliente.email, 'ana@example.com');
+  assert.deepEqual(p.entrega, { tipo: 'domicilio', cp: 'C1425ABC', direccion: 'Av. Siempreviva 742, CABA' });
+  assert.match(p.pago_ref, /^sim_/);
+  const u = new URL(j.urlPago);
+  assert.equal(u.origin + u.pathname, 'https://tienda.test/dev/pago-simulado.html');
+  assert.equal(u.searchParams.get('ref'), p.pago_ref);
+  assert.equal(u.searchParams.get('monto'), '920000');
+  assert.equal(u.searchParams.get('ret'), `https://tienda.test/gracias.html?numero=${p.numero}&token=${j.token}`);
+  assert.equal(u.searchParams.get('not'), 'https://proy.supabase.co/functions/v1/webhook-pago');
+  assert.equal(deps.emails.length, 0);
+  assert.equal(r.headers.get('access-control-allow-origin'), '*');
+});
+
+test('crear-pago: sin SIMULADO_URL_PANTALLA usa dev/pago-simulado.html del sitio', async () => {
+  const deps = crearDeps();
+  deps.env = { ...env, SIMULADO_URL_PANTALLA: undefined };
+  const j = await (await crear(deps, cuerpoPago())).json();
+  assert.ok(j.urlPago.startsWith('https://tienda.test/dev/pago-simulado.html?ref=sim_'), j.urlPago);
+});
+
+test('crear-pago con transferencia: devuelve CBU/alias y total, y manda email pendiente de pago', async () => {
+  const deps = crearDeps();
+  const r = await crear(deps, cuerpoPago({ medio: 'transferencia', totalVisto: 805500, entrega: { tipo: 'retiro' } }));
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.total, 805500); // 895000 - 89500, retiro sin envío
+  assert.equal(j.cbuAlias, 'dem.sillones.mp');
+  assert.equal(j.urlPago, undefined);
+  const p = deps.db.pedidos[0];
+  assert.equal(p.pago_ref, null);
+  assert.equal(p.total, 805500);
+  assert.deepEqual(p.entrega, { tipo: 'retiro' });
+  assert.equal(deps.emails.length, 1);
+  assert.equal(deps.emails[0].para, 'ana@example.com');
+  assert.match(deps.emails[0].asunto, /pendiente de pago/i);
+  assert.match(deps.emails[0].html, /dem\.sillones\.mp/);
+  assert.match(deps.emails[0].html, /\$805\.500/);
+});
+
+test('crear-pago responde 409 precio_cambio y no crea nada', async () => {
+  const deps = crearDeps();
+  const r = await crear(deps, cuerpoPago({ totalVisto: 900000 }));
+  assert.equal(r.status, 409);
+  assert.deepEqual(await r.json(), { error: 'precio_cambio', total: 920000 });
+  assert.equal(deps.db.pedidos.length, 0);
+});
+
+test('crear-pago con datos de cliente inválidos: 400 datos_invalidos con campos', async () => {
+  const deps = crearDeps();
+  const r = await crear(deps, cuerpoPago({ cliente: { ...cliente, email: 'no-es-email', nombre: '' } }));
+  assert.equal(r.status, 400);
+  const j = await r.json();
+  assert.equal(j.error, 'datos_invalidos');
+  assert.ok(j.campos.email && j.campos.nombre);
+  assert.equal(deps.db.pedidos.length, 0);
+});
+
+test('crear-pago a domicilio sin dirección: 400 datos_invalidos', async () => {
+  const deps = crearDeps();
+  const r = await crear(deps, cuerpoPago({ entrega: { tipo: 'domicilio', cp: '1425', direccion: '  ' } }));
+  assert.equal(r.status, 400);
+  assert.ok((await r.json()).campos.direccion);
+});
+
+test('crear-pago con errores de negocio: 400 con el código', async () => {
+  const casos = [
+    [{ items: [] }, 'carrito_vacio'],
+    [{ items: [{ ...item, modeloSlug: 'no-existe' }] }, 'producto_no_disponible'],
+    [{ items: [{ ...item, telaId: 'xx' }] }, 'combinacion_no_disponible'],
+    [{ entrega: { tipo: 'domicilio', cp: '5000', direccion: 'Córdoba 1' } }, 'envio_fuera_de_zona'],
+    [{ medio: 'efectivo' }, 'medio_invalido'],
+    [{ items: [{ ...item, cantidad: 9 }] }, 'cantidad_invalida'],
+  ];
+  for (const [extra, codigo] of casos) {
+    const deps = crearDeps();
+    const r = await crear(deps, cuerpoPago(extra));
+    assert.equal(r.status, 400, codigo);
+    assert.deepEqual(await r.json(), { error: codigo });
+    assert.equal(deps.db.pedidos.length, 0);
+  }
+});
+
+test('crear-pago con cuerpo malformado o enorme: 400, sin crear nada', async () => {
+  const deps = crearDeps();
+  for (const c of ['no json', '[]', JSON.stringify({ ...cuerpoPago(), relleno: 'x'.repeat(70_000) })]) {
+    const r = await crear(deps, c);
+    assert.equal(r.status, 400, c.slice(0, 20));
+    assert.equal((await r.json()).error, 'datos_invalidos');
+  }
+  const r = await crear(deps, cuerpoPago({ items: ['x', null] }));
+  assert.equal(r.status, 400);
+  const r2 = await crear(deps, cuerpoPago({ totalVisto: '920000' }));
+  assert.equal(r2.status, 400);
+  assert.equal(deps.db.pedidos.length, 0);
+});
+
+test('crear-pago: OPTIONS 204 y GET 405', async () => {
+  const deps = crearDeps();
+  assert.equal((await manejarCrearPago(new Request('https://f.test/x', { method: 'OPTIONS' }), deps)).status, 204);
+  assert.equal((await manejarCrearPago(new Request('https://f.test/x'), deps)).status, 405);
+});
+
+test('crear-pago: si el conector falla, el pedido queda cancelado y responde 500 sin detalles', async () => {
+  const deps = crearDeps();
+  deps.conector = { crearPago: async () => { throw new Error('boom secreto'); } };
+  const errores = console.error; console.error = () => {};
+  try {
+    const r = await crear(deps, cuerpoPago());
+    assert.equal(r.status, 500);
+    assert.deepEqual(await r.json(), { error: 'error_interno' });
+  } finally { console.error = errores; }
+  assert.equal(deps.db.pedidos[0].estado, 'cancelado');
+  assert.equal(deps.db.pedidos[0].alerta, 'pago_no_iniciado');
+});
+
+test('crear-pago: un error del email no impide crear el pedido por transferencia', async () => {
+  const deps = crearDeps();
+  deps.enviarEmail = async () => { throw new Error('email_no_configurado'); };
+  const errores = console.error; console.error = () => {};
+  try {
+    const r = await crear(deps, cuerpoPago({ medio: 'transferencia', totalVisto: 830500 }));
+    assert.equal(r.status, 200);
+  } finally { console.error = errores; }
+});
+
+// ───────── webhook-pago ─────────
+async function pedidoConTarjeta(deps) {
+  const j = await (await crear(deps, cuerpoPago())).json();
+  return { ...j, pedido: deps.db.pedidos.find((p) => p.numero === j.numero) };
+}
+
+test('webhook: aprobado pasa a pagado, guarda el evento y manda emails', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  const r = await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(r.status, 200);
+  assert.equal(pedido.estado, 'pagado');
+  assert.equal(pedido.resultado_pago, 'aprobado');
+  assert.equal(deps.db.eventos.get('e1').pedidoId, pedido.id);
+  const para = deps.emails.map((m) => m.para).sort();
+  assert.deepEqual(para, ['ana@example.com', 'ventas@dem.test']);
+  assert.ok(deps.emails.some((m) => /Pedido #\d+/.test(m.asunto)));
+});
+
+test('webhook: el mismo evento dos veces se aplica una sola vez', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  const ev = { eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 };
+  assert.equal((await manejarWebhook(await aviso(ev), deps)).status, 200);
+  const version = pedido.version;
+  assert.equal((await manejarWebhook(await aviso(ev), deps)).status, 200);
+  assert.equal(pedido.estado, 'pagado');
+  assert.equal(pedido.alerta, null); // no es pago_duplicado: el evento ya estaba procesado
+  assert.equal(pedido.version, version);
+  assert.equal(deps.db.eventos.size, 1);
+  assert.equal(deps.emails.length, 2); // solo los de la primera vez
+});
+
+test('webhook: un segundo aprobado con otro evento deja alerta pago_duplicado sin cambiar el estado', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  await manejarWebhook(await aviso({ eventoId: 'e2', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(pedido.estado, 'pagado');
+  assert.equal(pedido.alerta, 'pago_duplicado');
+  assert.equal(deps.emails.length, 2);
+});
+
+test('webhook: rechazado deja pendiente_pago con resultado rechazado; un rechazo tardío no despaga', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'rechazado', monto: 920000 }), deps);
+  assert.equal(pedido.estado, 'pendiente_pago');
+  assert.equal(pedido.resultado_pago, 'rechazado');
+  await manejarWebhook(await aviso({ eventoId: 'e2', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(pedido.estado, 'pagado');
+  await manejarWebhook(await aviso({ eventoId: 'e3', pagoRef: pedido.pago_ref, resultado: 'rechazado', monto: 920000 }), deps);
+  assert.equal(pedido.estado, 'pagado');
+  assert.equal(pedido.resultado_pago, 'aprobado');
+});
+
+test('webhook: monto distinto no paga y deja alerta', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 1 }), deps);
+  assert.equal(pedido.estado, 'pendiente_pago');
+  assert.equal(pedido.alerta, 'monto_distinto');
+  assert.equal(deps.emails.length, 0);
+});
+
+test('webhook: si otro aviso cambió el pedido en el medio, relee y vuelve a aplicar', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  // Mientras se procesa e2 (aprobado), otro aviso (e1) ya pagó el pedido.
+  deps.db.alActualizar = async () => { pedido.estado = 'pagado'; pedido.resultado_pago = 'aprobado'; pedido.version++; };
+  const r = await manejarWebhook(await aviso({ eventoId: 'e2', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(r.status, 200);
+  assert.equal(pedido.estado, 'pagado');
+  assert.equal(pedido.alerta, 'pago_duplicado'); // se reaplicó sobre el estado nuevo
+  assert.equal(deps.emails.length, 0); // no fue esta notificación la que pagó
+});
+
+test('webhook: si la actualización choca dos veces, borra el evento y responde 500 para que reintenten', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  deps.db.fallosDeActualizacion = 2;
+  const errores = console.error; console.error = () => {};
+  try {
+    const ev = { eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 };
+    const r = await manejarWebhook(await aviso(ev), deps);
+    assert.equal(r.status, 500);
+    assert.equal(deps.db.eventos.has('e1'), false);
+    assert.equal(pedido.estado, 'pendiente_pago');
+    // El reintento del proveedor se procesa bien.
+    assert.equal((await manejarWebhook(await aviso(ev), deps)).status, 200);
+    assert.equal(pedido.estado, 'pagado');
+  } finally { console.error = errores; }
+});
+
+test('webhook: firma inválida, ausente o cuerpo roto → 401 y no toca nada', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  const ev = { eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 };
+  assert.equal((await manejarWebhook(await aviso(ev, 'otro-secreto'), deps)).status, 401);
+  assert.equal((await manejarWebhook(post('https://f.test/w', ev), deps)).status, 401);
+  const grande = JSON.stringify({ ...ev, x: 'y'.repeat(70_000) });
+  assert.equal((await manejarWebhook(post('https://f.test/w', grande, { 'x-firma-simulada': await firmarSimulado(SECRETO, grande) }), deps)).status, 401);
+  assert.equal(pedido.estado, 'pendiente_pago');
+  assert.equal(deps.db.eventos.size, 0);
+});
+
+test('webhook: pago_ref desconocido → 200 con aviso en consola, sin cambios', async () => {
+  const deps = crearDeps();
+  const avisos = []; const warn = console.warn; console.warn = (...a) => avisos.push(a);
+  try {
+    const r = await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: 'sim_nada', resultado: 'aprobado', monto: 1 }), deps);
+    assert.equal(r.status, 200);
+  } finally { console.warn = warn; }
+  assert.equal(avisos.length, 1);
+  assert.equal(deps.db.eventos.size, 0);
+});
+
+test('webhook: un error del email no cambia la respuesta ni el pago', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  deps.enviarEmail = async () => { throw new Error('email_no_configurado'); };
+  const errores = console.error; console.error = () => {};
+  try {
+    const r = await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+    assert.equal(r.status, 200);
+  } finally { console.error = errores; }
+  assert.equal(pedido.estado, 'pagado');
+});
+
+test('webhook: PAGOS_MODO simulado con ENTORNO produccion no procesa nada', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  deps.env = { ...env, ENTORNO: 'produccion' };
+  const errores = console.error; console.error = () => {};
+  try {
+    const r = await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+    assert.equal(r.status, 500);
+  } finally { console.error = errores; }
+  assert.equal(pedido.estado, 'pendiente_pago');
+});
+
+// ───────── estado-pedido ─────────
+test('estado-pedido con número y token correctos', async () => {
+  const deps = crearDeps();
+  const { numero, token } = await pedidoConTarjeta(deps);
+  const r = await estado(deps, { numero, token });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { estado: 'pendiente_pago', total: 920000, medio: 'tarjeta', resultadoPago: null });
+});
+
+test('estado-pedido de transferencia incluye el CBU/alias', async () => {
+  const deps = crearDeps();
+  const { numero, token } = await (await crear(deps, cuerpoPago({ medio: 'transferencia', totalVisto: 830500 }))).json();
+  const j = await (await estado(deps, { numero, token })).json();
+  assert.deepEqual(j, { estado: 'pendiente_pago', total: 830500, medio: 'transferencia', resultadoPago: null, cbuAlias: 'dem.sillones.mp' });
+});
+
+test('estado-pedido con token equivocado, faltante o número inexistente → 404', async () => {
+  const deps = crearDeps();
+  const { numero, token } = await pedidoConTarjeta(deps);
+  const otro = token.replace(/^./, token[0] === 'a' ? 'b' : 'a');
+  for (const q of [{ numero, token: otro }, { numero }, { numero: numero + 1, token }, { numero: 'x', token }, { token }, { numero, token: token + '0' }]) {
+    const r = await estado(deps, q);
+    assert.equal(r.status, 404, JSON.stringify(q));
+    assert.deepEqual(await r.json(), { error: 'no_encontrado' });
+  }
+});
+
+test('estado-pedido?salud=1 solo dice entorno y modo de pagos', async () => {
+  const deps = crearDeps();
+  await pedidoConTarjeta(deps);
+  const r = await estado(deps, { salud: '1' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { entorno: 'desarrollo', pagosModo: 'simulado' });
+});
+
+test('estado-pedido: OPTIONS 204 y POST 405', async () => {
+  const deps = crearDeps();
+  assert.equal((await manejarEstado(new Request('https://f.test/x', { method: 'OPTIONS' }), deps)).status, 204);
+  assert.equal((await manejarEstado(new Request('https://f.test/x', { method: 'POST', body: '{}' }), deps)).status, 405);
+});

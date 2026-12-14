@@ -2,48 +2,9 @@
 // los datos en la forma camelCase del modelo (ver tests/fixtures.mjs).
 
 import { validarConsulta } from '../lib/consulta.mjs';
+import { modeloDesdeFila, zonaDesdeFila, configDesdeFilas, SELECT_MODELO } from '../lib/filas.mjs';
 
-const porOrden = (a, b) => (a.orden ?? 0) - (b.orden ?? 0);
-
-export function opcionDesdeFila(f) {
-  return {
-    id: f.id, cuerpos: f.cuerpos, precio: f.precio, precioAnterior: f.precio_anterior ?? null,
-    ancho: f.ancho, profundidad: f.profundidad, alto: f.alto, altoAsiento: f.alto_asiento ?? null,
-    chaise: f.chaise ?? null, activo: f.activo,
-  };
-}
-export function telaDesdeFila(f) {
-  return {
-    id: f.id, nombre: f.nombre, colorHex: f.color_hex, recargo: f.recargo,
-    fotoPath: f.foto_path ?? null, activo: f.activo,
-  };
-}
-export function fotoDesdeFila(f) {
-  return { id: f.id, path: f.path, orden: f.orden, esPortada: f.es_portada, telaId: f.tela_id ?? null };
-}
-export function zonaDesdeFila(f) {
-  return { id: f.id, nombre: f.nombre, cpDesde: f.cp_desde, cpHasta: f.cp_hasta, costo: f.costo, plazoDias: f.plazo_dias };
-}
-export function modeloDesdeFila(f) {
-  return {
-    id: f.id, slug: f.slug, nombre: f.nombre, tipo: f.tipo, material: f.material,
-    descripcion: f.descripcion, plazoDias: f.plazo_dias, destacado: f.destacado,
-    publicado: f.publicado, aMedida: f.a_medida, tieneOrientacion: f.tiene_orientacion,
-    creadoEn: f.creado_en,
-    opciones: (f.opciones_cuerpos ?? []).slice().sort(porOrden).map(opcionDesdeFila),
-    telas: (f.telas ?? []).slice().sort(porOrden).map(telaDesdeFila),
-    desactivadas: (f.combinaciones_desactivadas ?? []).map((d) => ({ opcionId: d.opcion_id, telaId: d.tela_id })),
-    fotos: (f.fotos ?? []).slice().sort(porOrden).map(fotoDesdeFila),
-  };
-}
-
-const SELECT_MODELO = [
-  '*',
-  'opciones_cuerpos!opciones_cuerpos_modelo_id_fkey(*)',
-  'telas!telas_modelo_id_fkey(*)',
-  'combinaciones_desactivadas!combinaciones_desactivadas_modelo_id_fkey(*)',
-  'fotos!fotos_modelo_id_fkey(*)',
-].join(', ');
+export { opcionDesdeFila, telaDesdeFila, fotoDesdeFila, zonaDesdeFila, modeloDesdeFila } from '../lib/filas.mjs';
 
 function comprobar({ data, error }) {
   if (error) throw new Error(error.message || 'error_supabase');
@@ -63,7 +24,7 @@ export function crearDatosSupabase(cliente, supabaseUrl, { fetch: pedir = global
     },
     async obtenerConfig() {
       const filas = comprobar(await cliente.from('config').select('clave, valor'));
-      return Object.fromEntries(filas.map((f) => [f.clave, f.valor]));
+      return configDesdeFilas(filas);
     },
     async listarZonas() {
       const filas = comprobar(await cliente.from('zonas_envio').select('*').order('cp_desde'));
@@ -80,6 +41,23 @@ export function crearDatosSupabase(cliente, supabaseUrl, { fetch: pedir = global
       });
       if (!resp.ok) throw new Error('No pudimos enviar la consulta');
       return { ok: true };
+    },
+    // Crea el pedido en el servidor (que recalcula el precio). Devuelve { status, cuerpo } sin lanzar
+    // por 4xx: el checkout decide qué mostrar (409 precio_cambio, 400 datos_invalidos, etc.).
+    async crearPago(pedido) {
+      const resp = await pedir(`${base}/functions/v1/crear-pago`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+        body: JSON.stringify(pedido),
+      });
+      return { status: resp.status, cuerpo: await resp.json().catch(() => ({})) };
+    },
+    async estadoPedido(numero, token) {
+      const q = new URLSearchParams({ numero: String(numero), token: String(token) });
+      const resp = await pedir(`${base}/functions/v1/estado-pedido?${q}`, {
+        headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+      });
+      return { status: resp.status, cuerpo: await resp.json().catch(() => ({})) };
     },
     urlFoto(path) {
       return `${base}/storage/v1/object/public/fotos/${path}`;

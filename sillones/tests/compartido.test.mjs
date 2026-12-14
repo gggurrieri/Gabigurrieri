@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 
 // Supabase solo empaqueta supabase/functions: cada copia compartida debe ser idéntica a su original en lib/.
-const archivos = ['precio', 'envio', 'pedido', 'pagos', 'arrepentimiento', 'consulta', 'validacion', 'carrito'];
+const archivos = ['precio', 'envio', 'pedido', 'pagos', 'arrepentimiento', 'consulta', 'validacion', 'carrito', 'filas', 'email', 'servidor-pago', 'db-pedidos'];
 const existentes = archivos.filter(n => existsSync(new URL(`../lib/${n}.mjs`, import.meta.url)));
 
 test('hay archivos compartidos que comprobar', () => assert.ok(existentes.length >= 5));

@@ -61,3 +61,22 @@ test('enviarConsulta hace POST a la función con apikey y Bearer', async () => {
   const malo = crearDatosSupabase({}, 'https://x', { fetch: async () => ({ ok: false }), anonKey: 'k' });
   await assert.rejects(malo.enviarConsulta(c), /No pudimos/);
 });
+
+test('crearPago y estadoPedido llaman a las funciones y devuelven status y cuerpo', async () => {
+  const llamadas = [];
+  const fetch = async (url, init = {}) => {
+    llamadas.push({ url, init });
+    return url.includes('crear-pago')
+      ? { status: 409, json: async () => ({ error: 'precio_cambio', total: 5 }) }
+      : { status: 200, json: async () => ({ estado: 'pagado' }) };
+  };
+  const d = crearDatosSupabase({}, 'https://x.supabase.co/', { fetch, anonKey: 'ANON' });
+  assert.deepEqual(await d.crearPago({ totalVisto: 4 }), { status: 409, cuerpo: { error: 'precio_cambio', total: 5 } });
+  assert.equal(llamadas[0].url, 'https://x.supabase.co/functions/v1/crear-pago');
+  assert.equal(llamadas[0].init.method, 'POST');
+  assert.equal(llamadas[0].init.headers.Authorization, 'Bearer ANON');
+  assert.deepEqual(JSON.parse(llamadas[0].init.body), { totalVisto: 4 });
+  assert.deepEqual(await d.estadoPedido(7, 'abc'), { status: 200, cuerpo: { estado: 'pagado' } });
+  assert.equal(llamadas[1].url, 'https://x.supabase.co/functions/v1/estado-pedido?numero=7&token=abc');
+  assert.equal(llamadas[1].init.headers.apikey, 'ANON');
+});

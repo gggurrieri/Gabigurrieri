@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p supabase/functions/_shared
-for n in precio envio pedido pagos arrepentimiento consulta validacion carrito; do
+for n in precio envio pedido pagos arrepentimiento consulta validacion carrito filas email servidor-pago db-pedidos; do
   [ -f "lib/$n.mjs" ] && cp "lib/$n.mjs" "supabase/functions/_shared/$n.mjs"
 done
 echo "compartido: copiado"
