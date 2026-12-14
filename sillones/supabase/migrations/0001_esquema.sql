@@ -272,3 +272,64 @@ on conflict (id) do nothing;
 
 create policy consultas_storage_leer_admin on storage.objects
   for select to authenticated using (bucket_id = 'consultas' and public.es_admin());
+
+-- ───────── Guardado de un producto desde el panel (una sola transacción) ─────────
+-- security invoker: RLS y public.es_admin() siguen aplicando. Orden pensado para no despublicar
+-- ni reactivar nada por accidente: primero se inserta/actualiza, después se borra lo que sobra, y las
+-- combinaciones desactivadas se sincronizan por diferencia (nunca se borran todas para reinsertar).
+-- p = { modelo: {...}, opciones: [...], telas: [...], desactivadas: [{ opcion_id, tela_id }] } en snake_case.
+create function public.guardar_modelo(p jsonb) returns uuid
+language plpgsql security invoker set search_path = '' as $$
+declare
+  v_id uuid := (p->'modelo'->>'id')::uuid;
+begin
+  if v_id is null then raise exception 'falta_id' using errcode = '22023'; end if;
+
+  insert into public.modelos (id, slug, nombre, tipo, material, descripcion, plazo_dias, destacado, publicado, a_medida, tiene_orientacion)
+  select r.id, r.slug, r.nombre, r.tipo, coalesce(r.material, ''), coalesce(r.descripcion, ''), r.plazo_dias,
+         coalesce(r.destacado, false), coalesce(r.publicado, false), coalesce(r.a_medida, false), coalesce(r.tiene_orientacion, false)
+  from jsonb_populate_record(null::public.modelos, p->'modelo') r
+  on conflict (id) do update set
+    slug = excluded.slug, nombre = excluded.nombre, tipo = excluded.tipo, material = excluded.material,
+    descripcion = excluded.descripcion, plazo_dias = excluded.plazo_dias, destacado = excluded.destacado,
+    publicado = excluded.publicado, a_medida = excluded.a_medida, tiene_orientacion = excluded.tiene_orientacion;
+
+  insert into public.opciones_cuerpos (id, modelo_id, cuerpos, precio, precio_anterior, ancho, profundidad, alto, alto_asiento, chaise, activo, orden)
+  select r.id, v_id, r.cuerpos, r.precio, r.precio_anterior, r.ancho, r.profundidad, r.alto, r.alto_asiento, r.chaise,
+         coalesce(r.activo, true), coalesce(r.orden, 0)
+  from jsonb_populate_recordset(null::public.opciones_cuerpos, coalesce(p->'opciones', '[]'::jsonb)) r
+  on conflict (id) do update set
+    cuerpos = excluded.cuerpos, precio = excluded.precio, precio_anterior = excluded.precio_anterior,
+    ancho = excluded.ancho, profundidad = excluded.profundidad, alto = excluded.alto,
+    alto_asiento = excluded.alto_asiento, chaise = excluded.chaise, activo = excluded.activo, orden = excluded.orden
+    where public.opciones_cuerpos.modelo_id = v_id;
+
+  insert into public.telas (id, modelo_id, nombre, color_hex, recargo, foto_path, activo, orden)
+  select r.id, v_id, r.nombre, r.color_hex, r.recargo, r.foto_path, coalesce(r.activo, true), coalesce(r.orden, 0)
+  from jsonb_populate_recordset(null::public.telas, coalesce(p->'telas', '[]'::jsonb)) r
+  on conflict (id) do update set
+    nombre = excluded.nombre, color_hex = excluded.color_hex, recargo = excluded.recargo,
+    foto_path = excluded.foto_path, activo = excluded.activo, orden = excluded.orden
+    where public.telas.modelo_id = v_id;
+
+  delete from public.opciones_cuerpos
+   where modelo_id = v_id
+     and id not in (select (x->>'id')::uuid from jsonb_array_elements(coalesce(p->'opciones', '[]'::jsonb)) x);
+  delete from public.telas
+   where modelo_id = v_id
+     and id not in (select (x->>'id')::uuid from jsonb_array_elements(coalesce(p->'telas', '[]'::jsonb)) x);
+
+  insert into public.combinaciones_desactivadas (modelo_id, opcion_id, tela_id)
+  select v_id, d.opcion_id, d.tela_id
+  from jsonb_to_recordset(coalesce(p->'desactivadas', '[]'::jsonb)) as d(opcion_id uuid, tela_id uuid)
+  on conflict (opcion_id, tela_id) do nothing;
+  delete from public.combinaciones_desactivadas c
+   where c.modelo_id = v_id
+     and not exists (
+       select 1 from jsonb_to_recordset(coalesce(p->'desactivadas', '[]'::jsonb)) as d(opcion_id uuid, tela_id uuid)
+       where d.opcion_id = c.opcion_id and d.tela_id = c.tela_id);
+
+  return v_id;
+end $$;
+revoke execute on function public.guardar_modelo(jsonb) from public, anon;
+grant execute on function public.guardar_modelo(jsonb) to authenticated;

@@ -22,7 +22,7 @@ function puertoAbierto(port) {
   });
 }
 
-async function crearModeloYDuplicar(p, nombre, { conLogin }) {
+async function crearModeloYDuplicar(p, nombre) {
   await p.getByRole('link', { name: 'Nuevo producto' }).first().click();
   await p.waitForSelector('h1:has-text("Nuevo producto")');
   await p.getByLabel('Nombre del producto').fill(nombre);
@@ -82,7 +82,7 @@ async function crearModeloYDuplicar(p, nombre, { conLogin }) {
     await p.getByLabel('Buscar').fill('');
 
     seccion('Demo: crear, no publicar sin foto, duplicar');
-    await crearModeloYDuplicar(p, 'Sillon Prueba', { conLogin: false });
+    await crearModeloYDuplicar(p, 'Sillon Prueba');
 
     seccion('Demo: números inválidos');
     await p.getByLabel('Precio, opción 1', { exact: true }).fill('-5');
@@ -119,8 +119,17 @@ async function crearModeloYDuplicar(p, nombre, { conLogin }) {
     await p.waitForSelector('h1:has-text("Esquinero Roma")');
     check('la combinación desactivada persiste', !(await p.locator('[data-combinacion]').first().isChecked()));
 
-    seccion('Captura');
-    await p.screenshot({ path: process.env.CAPTURA_ADMIN || '/tmp/admin-editor.png', fullPage: true });
+    seccion('Demo: ocultar un publicado que quedó incompleto');
+    await p.getByLabel('Activa, opción 1').uncheck();
+    check('Ocultar disponible aunque falte una opción activa', await p.getByRole('button', { name: 'Ocultar de la tienda' }).isEnabled());
+    await p.getByRole('button', { name: 'Ocultar de la tienda' }).click();
+    await p.waitForSelector('text=El producto quedó oculto');
+    check('queda oculto y guardado', true);
+    await p.getByRole('link', { name: 'Productos', exact: true }).first().click();
+    await p.waitForSelector('h1:has-text("Productos")');
+    check('la lista lo muestra Oculto', (await p.locator('tr', { hasText: 'Esquinero Roma' }).innerText()).includes('Oculto'));
+
+    if (process.env.CAPTURA_ADMIN) await p.screenshot({ path: process.env.CAPTURA_ADMIN, fullPage: true });
   } catch (e) {
     fail++; console.log('  ✗ excepción: ' + e.message);
   }
@@ -149,7 +158,7 @@ async function crearModeloYDuplicar(p, nombre, { conLogin }) {
       await q.waitForSelector('h1:has-text("Productos")');
       check('login correcto', true);
       const nombre = 'Prueba E2E ' + Date.now();
-      await crearModeloYDuplicar(q, nombre, { conLogin: true });
+      await crearModeloYDuplicar(q, nombre);
       await c2.close();
     } catch (e) { fail++; console.log('  ✗ excepción Supabase: ' + e.message); }
   }

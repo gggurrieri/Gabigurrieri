@@ -17,6 +17,7 @@ const raiz = document.getElementById('app');
 let datos = null;
 let ultimoHash = '';
 let volviendo = false;
+let rutaActual = 0;           // se incrementa en cada pantalla: descarta renders viejos
 const ctx = {
   guardia: null,                // función que devuelve true si hay cambios sin guardar
   textoError,
@@ -73,8 +74,10 @@ function pantallaLogin() {
 
 async function mostrarRuta() {
   const ruta = location.hash.replace(/^#/, '') || 'productos';
+  const token = ++rutaActual;
   const contenido = h('main', { class: 'contenido', id: 'contenido' });
   const sesion = await datos.sesion();
+  if (token !== rutaActual) return;
   if (!sesion) return pantallaLogin();
   const partes = [cabecera(sesion)];
   if (datos.modo === 'demo') {
@@ -83,10 +86,13 @@ async function mostrarRuta() {
   vaciar(raiz).append(...partes, contenido);
   ctx.guardia = null;
   const m = ruta.match(/^producto\/([^/]+)$/);
+  // Contexto de esta pantalla: si ya hay otra más nueva, sus acciones sobre la guardia no cuentan.
+  const ctxPantalla = { ...ctx, datos, raiz: contenido, ponerGuardia: (fn) => { if (token === rutaActual) ctx.guardia = fn; } };
   try {
-    if (m) await pantallaEditor({ ...ctx, datos, raiz: contenido }, decodeURIComponent(m[1]));
-    else await pantallaLista({ ...ctx, datos, raiz: contenido });
+    if (m) await pantallaEditor(ctxPantalla, decodeURIComponent(m[1]));
+    else await pantallaLista(ctxPantalla);
   } catch (err) {
+    if (token !== rutaActual) return;
     contenido.replaceChildren(h('p', { class: 'aviso aviso--error', role: 'alert' }, textoError(err)));
   }
 }

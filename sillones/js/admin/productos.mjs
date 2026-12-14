@@ -248,16 +248,23 @@ export async function pantallaEditor(ctx, id) {
   }
 
   async function alternarPublicacion() {
-    const nuevo = !m.publicado;
-    if (nuevo && validarParaPublicar(m).length) return;
-    const antes = m.publicado;
+    if (m.publicado) {
+      // Ocultar siempre se puede, aunque el producto haya quedado incompleto: se oculta primero y después se guarda.
+      try { await datos.publicar(m.id, false); } catch (err) { decir('error', ctx.textoError(err)); return; }
+      m.publicado = false;
+      const antes = foto ? JSON.parse(foto) : null;
+      if (antes) { antes.publicado = false; foto = JSON.stringify(antes); }
+      if (await guardar()) decir('ok', 'Guardado ✓ El producto quedó oculto.');
+      else refrescarPublicar();
+      return;
+    }
+    if (validarParaPublicar(m).length) return;
     if (!(await guardar())) return;           // guarda primero lo que se editó
     try {
-      await datos.publicar(m.id, nuevo);
-      m.publicado = nuevo; foto = JSON.stringify(m);
-      decir('ok', nuevo ? 'Guardado ✓ Ya se ve en la tienda.' : 'Guardado ✓ El producto quedó oculto.');
+      await datos.publicar(m.id, true);
+      m.publicado = true; foto = JSON.stringify(m);
+      decir('ok', 'Guardado ✓ Ya se ve en la tienda.');
     } catch (err) {
-      m.publicado = antes;
       decir('error', ctx.textoError(err));
     }
     refrescarPublicar();
