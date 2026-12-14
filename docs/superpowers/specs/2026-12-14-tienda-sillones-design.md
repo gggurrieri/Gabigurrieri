@@ -125,11 +125,21 @@ que permite la ficha de producto diferencial sin pagar una plataforma ni sumar u
 
 **Ficha de producto** (el diferencial)
 - Galería de fotos (ambiente + recorte), zoom.
-- **Configurador de tela y color:** elegir una variante cambia la foto principal y el precio.
-- **Medidas** con dibujo acotado (ancho, profundidad, alto, alto de asiento; para esquineros,
-  ambos lados).
+- **Configurador** con las opciones que tenga cada modelo (no todos tienen todas):
+  - **Cuerpos** (p. ej. 2 / 3 / 4): cambia precio y medidas.
+  - **Tela y color**: cambia foto y precio (recargo por tela, ver "Opciones y precio").
+  - **Orientación** (solo esquineros: izquierda / derecha, vista de frente): cambia el dibujo de
+    medidas y la foto si hay; no cambia el precio.
+  El precio, las cuotas, la foto y las medidas se actualizan al instante con cada elección.
+- **Medidas** con dibujo acotado de la combinación elegida (ancho, profundidad, alto, alto de
+  asiento; para esquineros, ambos lados y el lado del chaise según la orientación).
 - **"¿Entra en mi living?":** el cliente ingresa el ancho y profundidad disponibles (y el ancho de
-  puerta/ascensor) y la ficha le dice si entra, con margen.
+  puerta/ascensor) y la ficha le dice si entra la combinación elegida, con margen. Si no entra,
+  sugiere la cantidad de cuerpos que sí entra o la opción "A medida".
+- **"¿Lo querés a medida?"**: las medidas especiales **no se compran online, se cotizan.** Un
+  formulario corto (medidas deseadas, tela/color de interés, código postal, nombre, teléfono/email,
+  foto opcional del espacio) crea una **consulta** en el panel y ofrece seguir por WhatsApp con el
+  mensaje precargado. El cliente ve "Te respondemos en 24/48 h hábiles".
 - Plazo de fabricación/entrega y **costo de envío por código postal** (tabla de zonas cargada por el
   comercio).
 - Cuotas detalladas y precio por transferencia.
@@ -157,7 +167,12 @@ que permite la ficha de producto diferencial sin pagar una plataforma ni sumar u
 
 - **Productos:** crear/editar/ocultar; nombre, descripción, categoría, cuerpos, material, medidas,
   plazo de fabricación, destacados. Subir fotos arrastrando, reordenarlas, elegir portada.
-- **Variantes:** tela/color con su foto y su precio (o diferencia de precio); stock o "a pedido".
+- **Opciones del modelo:** qué cantidades de cuerpos ofrece (cada una con su precio base y sus
+  medidas), qué telas/colores (cada tela con su recargo y foto opcional), si tiene orientación, y si
+  acepta consulta "a medida". Stock o "a pedido" por combinación cuando haga falta; por defecto,
+  todo "a pedido" con el plazo de fabricación del modelo.
+- **Consultas a medida:** bandeja con estado (nueva, cotizada, ganada, perdida), datos del cliente
+  y lo que pidió; botón para responder por WhatsApp.
 - **Precios:** precio de lista, precio anterior (para el badge), descuento por transferencia
   (global, en %), cuotas sin interés activas (deben coincidir con lo configurado en Nave).
 - **Envíos:** zonas por código postal con su costo y plazo; retiro sí/no.
@@ -189,6 +204,16 @@ que permite la ficha de producto diferencial sin pagar una plataforma ni sumar u
 - Código postal fuera de zona: se ofrece retiro o consulta por WhatsApp, no se bloquea en silencio.
 - Pedido arrepentido dentro de los 10 días: queda registrado desde el Botón de Arrepentimiento con
   código de trámite para el cliente.
+
+### Opciones y precio (decisión de Claude, corregible)
+
+- Precio = **precio base según cuerpos** + **recargo de la tela** (en $ por categoría de tela, p. ej.
+  "Tela estándar $0", "Símil cuero +$80.000"). La orientación no suma.
+- El listado muestra el precio "desde" (la combinación más barata) y lo dice ("Desde $…").
+- El servidor recalcula el precio de la combinación al crear el pago; el navegador nunca define el
+  precio.
+- Las combinaciones son libres (cualquier cuerpo con cualquier tela del modelo); si un modelo tiene
+  una combinación que no se fabrica, se puede desactivar desde el panel.
 
 ## Pendientes (a confirmar con la usuaria)
 
