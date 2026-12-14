@@ -38,6 +38,18 @@ para títulos, y la tienda debe verse como la evolución de la marca, no como ot
     mínimo, pagado con una tarjeta real del equipo y devuelto después desde el panel de Nave;
   - el modo simulado nunca puede estar activo en el sitio publicado (se verifica al publicar).
 
+## Reemplazo de Tiendanube
+
+- La tienda nueva **reemplaza** a la de Tiendanube; no conviven vendiendo al mismo tiempo, así que no
+  hay sincronización de stock entre ambas.
+- **El catálogo se carga de cero** desde el panel nuevo: no hay importación desde Tiendanube. El
+  panel tiene que hacer cómoda la carga inicial de muchos productos (subir varias fotos de una vez,
+  duplicar un producto para crear otro parecido).
+- Corte (decisión de Claude): la tienda de Tiendanube sigue abierta hasta que la nueva esté
+  cargada y haya pasado la prueba real de cobro; ese día se cierra Tiendanube y su página de inicio
+  pasa a mostrar un aviso con link a la tienda nueva. Pedidos que estén en curso en Tiendanube se
+  terminan de gestionar allí.
+
 ## Objetivos
 
 - Catálogo de sillones con fotos subidas por el comercio desde un panel propio.
