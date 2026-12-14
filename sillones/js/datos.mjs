@@ -3,7 +3,7 @@
 
 let instancia = null;
 
-function modoDemo(cfg) {
+export function modoDemo(cfg) {
   if (cfg.entorno === 'produccion') return !cfg.supabaseUrl; // en producción se ignora ?demo=1
   try {
     if (new URLSearchParams(globalThis.location?.search ?? '').get('demo') === '1') {

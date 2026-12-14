@@ -1,0 +1,115 @@
+// Panel DEM: acceso (login) y rutas con #. Cada pantalla es un módulo que recibe `ctx`.
+import { obtenerDatosAdmin } from './datos-admin.mjs';
+import { h, vaciar } from './dom.mjs';
+import { pantallaLista, pantallaEditor } from './productos.mjs';
+
+const MENSAJES = {
+  credenciales: 'El email o la contraseña no son correctos.',
+  sin_permiso: 'Tu usuario no tiene permiso de administrador.',
+  slug_repetido: 'Ya hay otro producto con esa dirección (slug). Cambiala para poder guardar.',
+  no_publicable: 'Todavía no se puede publicar: faltan datos.',
+  datos_invalidos: 'Hay datos que corregir antes de guardar.',
+  no_encontrado: 'No encontramos ese producto.',
+};
+export const textoError = (err) => MENSAJES[err?.message] ?? 'Algo salió mal. Probá de nuevo y, si sigue, avisá a quien administra el sitio.';
+
+const raiz = document.getElementById('app');
+let datos = null;
+let ultimoHash = '';
+let volviendo = false;
+const ctx = {
+  guardia: null,                // función que devuelve true si hay cambios sin guardar
+  textoError,
+  navegar(hash) { location.hash = hash; },
+  ponerGuardia(fn) { ctx.guardia = fn; },
+  // Cambia la dirección sin recargar la pantalla (p. ej. al guardar un producto nuevo).
+  reemplazarHash(hash) { history.replaceState(null, '', hash); ultimoHash = hash; },
+};
+const MSG_CAMBIOS = 'Tenés cambios sin guardar. Si salís ahora, se pierden. ¿Salir igual?';
+
+window.addEventListener('beforeunload', (e) => {
+  if (ctx.guardia?.()) { e.preventDefault(); e.returnValue = ''; }
+});
+
+function cabecera(sesion) {
+  return h('header', { class: 'barra' },
+    h('div', { class: 'barra__fila' },
+      h('strong', { class: 'barra__marca' }, 'DEM · Panel'),
+      h('nav', { 'aria-label': 'Secciones' }, h('a', { href: '#productos' }, 'Productos')),
+      h('span', { class: 'barra__usuario' }, datos.modo === 'demo' ? '' : sesion.email),
+      datos.modo === 'demo' ? null : h('button', { type: 'button', class: 'btn btn--chico', onclick: salir }, 'Salir')));
+}
+
+async function salir() {
+  if (ctx.guardia?.() && !confirm(MSG_CAMBIOS)) return;
+  ctx.guardia = null;
+  await datos.salir();
+  arrancar();
+}
+
+function pantallaLogin() {
+  const error = h('p', { class: 'aviso aviso--error', role: 'alert', hidden: true });
+  const email = h('input', { id: 'login-email', type: 'email', autocomplete: 'username', required: true });
+  const clave = h('input', { id: 'login-clave', type: 'password', autocomplete: 'current-password', required: true });
+  const boton = h('button', { type: 'submit', class: 'btn btn--primario' }, 'Ingresar');
+  const form = h('form', { class: 'login', onsubmit: async (e) => {
+    e.preventDefault();
+    error.hidden = true; boton.disabled = true;
+    try {
+      await datos.ingresar(email.value.trim(), clave.value);
+      arrancar();
+    } catch (err) {
+      error.textContent = textoError(err); error.hidden = false; boton.disabled = false;
+    }
+  } },
+    h('h1', {}, 'Ingresar al panel'),
+    h('p', { class: 'ayuda' }, 'Usá el email y la contraseña que te dio quien administra el sitio.'),
+    h('label', {}, 'Email', email),
+    h('label', {}, 'Contraseña', clave),
+    error, boton);
+  vaciar(raiz).append(h('main', { class: 'centrado' }, form));
+  email.focus();
+}
+
+async function mostrarRuta() {
+  const ruta = location.hash.replace(/^#/, '') || 'productos';
+  const contenido = h('main', { class: 'contenido', id: 'contenido' });
+  const sesion = await datos.sesion();
+  if (!sesion) return pantallaLogin();
+  const partes = [cabecera(sesion)];
+  if (datos.modo === 'demo') {
+    partes.push(h('p', { class: 'banner-demo', role: 'status' }, 'Modo demostración: los cambios quedan solo en este navegador'));
+  }
+  vaciar(raiz).append(...partes, contenido);
+  ctx.guardia = null;
+  const m = ruta.match(/^producto\/([^/]+)$/);
+  try {
+    if (m) await pantallaEditor({ ...ctx, datos, raiz: contenido }, decodeURIComponent(m[1]));
+    else await pantallaLista({ ...ctx, datos, raiz: contenido });
+  } catch (err) {
+    contenido.replaceChildren(h('p', { class: 'aviso aviso--error', role: 'alert' }, textoError(err)));
+  }
+}
+
+window.addEventListener('hashchange', () => {
+  if (volviendo) { volviendo = false; return; }
+  if (ctx.guardia?.() && !confirm(MSG_CAMBIOS)) {
+    volviendo = true;
+    location.hash = ultimoHash;      // deshace el cambio de pantalla
+    return;
+  }
+  ultimoHash = location.hash;
+  mostrarRuta();
+});
+
+async function arrancar() {
+  try {
+    datos = datos ?? await obtenerDatosAdmin();
+    ultimoHash = location.hash;
+    await mostrarRuta();
+  } catch (err) {
+    vaciar(raiz).append(h('p', { class: 'aviso aviso--error', role: 'alert' }, 'No pudimos cargar el panel. Revisá tu conexión y recargá la página.'));
+    console.error(err);
+  }
+}
+arrancar();
