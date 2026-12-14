@@ -79,6 +79,42 @@ function puertoAbierto(port) {
     check('Quiénes somos: contenido de config', (await p.locator('main').innerText()).includes('Fabricamos sillones'));
     await p.goto(BASE + 'legales/terminos.html?demo=1');
     check('Legales: marcador [COMPLETAR', (await p.locator('main').innerText()).includes('[COMPLETAR'));
+
+    /* ---------- Catálogo ---------- */
+    seccion('Catálogo');
+    errs = [];
+    await p.goto(BASE + 'productos.html?demo=1');
+    await p.waitForSelector('[data-producto]', { timeout: 5000 }).catch(() => {});
+    const total = await p.locator('[data-producto]').count();
+    check('Catálogo: hay tarjetas', total >= 3, String(total));
+    check('Catálogo: contador "N productos"', (await p.locator('[data-contador]').innerText()).trim() === total + ' productos');
+    check('Catálogo: no muestra modelo oculto', (await p.locator('[data-producto="modelo-oculto"]').count()) === 0);
+    const esq = await p.locator('[data-producto="esquinero-roma"]').innerText().catch(() => '');
+    check('Catálogo: esquinero 22% OFF', esq.includes('22% OFF'), esq);
+    check('Catálogo: esquinero $1.050.000', esq.includes('$1.050.000'), esq);
+    check('Catálogo: cuotas', /Hasta 6 cuotas sin interés/.test(esq), esq);
+    check('Catálogo: transferencia', /\$945\.000 por transferencia/.test(esq), esq);
+    check('Catálogo: link a producto.html?m=', (await p.locator('[data-producto="esquinero-roma"] a').first().getAttribute('href')) === 'producto.html?m=esquinero-roma');
+    await p.getByRole('button', { name: 'Filtrar' }).click();
+    await p.locator('[name="tipo"]').selectOption('esquinero');
+    await p.waitForFunction(() => document.querySelectorAll('[data-producto]').length === 1);
+    check('Catálogo: filtro tipo cambia contador', (await p.locator('[data-contador]').innerText()).trim() === '1 productos' || (await p.locator('[data-contador]').innerText()).trim() === '1 producto');
+    check('Catálogo: URL tiene tipo=esquinero', p.url().includes('tipo=esquinero'), p.url());
+    await p.locator('[name="orden"]').selectOption('precio_desc');
+    check('Catálogo: URL tiene orden=precio_desc', p.url().includes('orden=precio_desc'), p.url());
+    await p.goto(BASE + 'productos.html?demo=1&tipo=sofa&orden=precio_asc');
+    await p.waitForSelector('[data-producto]');
+    const slugs = await p.locator('[data-producto]').evaluateAll(e => e.map(x => x.dataset.producto));
+    check('Catálogo: URL compartida aplica filtros', slugs.length >= 1 && !slugs.includes('esquinero-roma'), slugs.join());
+    check('Catálogo: orden precio_asc desde URL', (await p.locator('[name="orden"]').inputValue()) === 'precio_asc');
+    await p.goto(BASE + 'productos.html?demo=1&precioMin=99999999');
+    await p.waitForSelector('[data-vacio]');
+    check('Catálogo: sin resultados', (await p.locator('[data-vacio]').innerText()).includes('No hay sillones con esos filtros'));
+    await p.locator('[data-vacio]').getByRole('button', { name: 'Limpiar filtros' }).click();
+    await p.waitForSelector('[data-producto]');
+    check('Catálogo: limpiar filtros', !p.url().includes('precioMin') && (await p.locator('[data-producto]').count()) === total, p.url());
+    check('Catálogo: sin errores', errs.length === 0, errs.join(' | '));
+    check('Catálogo: sin scroll horizontal', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
   } catch (e) {
     check('el recorrido no se cae', false, e.message);
   }
