@@ -236,6 +236,30 @@ async function crearModeloYDuplicar(p, nombre) {
     check('el arrepentido muestra el código y el recordatorio', arr.includes('ARR-K7M2QX') && arr.includes('Devolver el dinero desde el panel de Nave o por transferencia'), arr);
     check('un arrepentido no tiene botones de estado', await p.getByRole('button', { name: /Pasar a|Cancelar pedido/ }).count() === 0);
 
+    seccion('Demo: atender y revertir un arrepentimiento');
+    await p.getByRole('button', { name: 'Marcar como atendido' }).click();
+    await p.waitForSelector('[data-arrepentimiento-atendido]');
+    check('marcar atendido pide confirmar y deja cuándo y quién', ultimoDialogo.includes('ARR-K7M2QX')
+      && /Atendido el .* por demostración/.test(await p.locator('[data-arrepentimiento-atendido]').innerText()));
+    check('ya atendido no muestra el botón', await p.getByRole('button', { name: 'Marcar como atendido' }).count() === 0);
+    const botonRevertir = p.getByRole('button', { name: 'Revertir el arrepentimiento (vuelve a "Pagado")' });
+    check('ofrece revertir al estado anterior', await botonRevertir.count() === 1);
+    dialogo = 'dismiss';
+    await botonRevertir.click();
+    await p.waitForTimeout(200);
+    check('revertir pide confirmar; si dice que no, sigue arrepentido', ultimoDialogo.includes('vuelve a "Pagado"') && ultimoDialogo.includes('ARR-K7M2QX')
+      && (await p.locator('[data-estado]').getAttribute('data-estado')) === 'arrepentido', ultimoDialogo);
+    dialogo = 'accept';
+    await botonRevertir.click();
+    await p.waitForSelector('text=Revertiste el arrepentimiento');
+    check('al revertir vuelve a Pagado', (await p.locator('[data-estado]').getAttribute('data-estado')) === 'pagado');
+    check('queda anotado que se revirtió, con el código', /Arrepentimiento revertido el .* por demostración/.test(await p.locator('[data-arrepentimiento-revertido]').innerText())
+      && (await p.locator('[data-arrepentimiento]').innerText()).includes('ARR-K7M2QX'));
+    check('ya no hay botón de revertir y vuelve a tener pasos', await p.getByRole('button', { name: /Revertir el arrepentimiento/ }).count() === 0
+      && await p.getByRole('button', { name: 'Pasar a En fabricación' }).count() === 1);
+    const g1004 = await p.evaluate(() => JSON.parse(localStorage.getItem('dem-admin-v1')).pedidos.find((x) => x.numero === 1004));
+    check('se guarda en los datos', g1004.estado === 'pagado' && g1004.arrepentimientoRevertidoPor === 'demostración' && g1004.arrepentimiento.atendido === true);
+
     seccion('Demo: cambiar el estado de un pedido');
     await p.goto(BASE + 'admin/index.html#pedidos');
     await p.locator('tr[data-pedido="1001"]').getByRole('link', { name: '#1001' }).click();
@@ -280,6 +304,38 @@ async function crearModeloYDuplicar(p, nombre) {
     await p.goto(BASE + 'admin/index.html#pedido/no-existe');
     await p.waitForSelector('text=No encontramos ese pedido');
     check('un pedido inexistente da un mensaje claro', true);
+
+    seccion('Demo: "Ver más" no saltea una página si la carga falla');
+    const estadoGuardado = await p.evaluate(() => localStorage.getItem('dem-admin-v1'));
+    await p.evaluate(() => {
+      const e = JSON.parse(localStorage.getItem('dem-admin-v1'));
+      const base = e.pedidos[0];
+      for (let i = 0; i < 60; i++) {
+        e.pedidos.push({ ...base, id: `extra-${i}`, numero: 2000 + i, alerta: null, arrepentimiento: null,
+          creadoEn: new Date(Date.UTC(2026, 0, 1) + i * 60000).toISOString() });
+      }
+      localStorage.setItem('dem-admin-v1', JSON.stringify(e));
+    });
+    await p.goto(BASE + 'admin/index.html#pedidos');
+    await p.waitForSelector('#ver-mas:not([hidden])');
+    // La próxima lectura de los datos sale rota (un pedido null): la carga de la página 2 falla una vez.
+    await p.evaluate(() => {
+      const original = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (k) {
+        Storage.prototype.getItem = original;
+        const e = JSON.parse(original.call(this, k));
+        e.pedidos.push(null);
+        return JSON.stringify(e);
+      };
+    });
+    await p.locator('#ver-mas').click();
+    await p.waitForSelector('.mensajes [role=alert], .mensajes .aviso--error', { timeout: 3000 }).catch(() => {});
+    const antesReintento = await p.locator('tbody tr[data-pedido]').count();
+    await p.locator('#ver-mas').click();
+    await p.waitForFunction((n) => document.querySelectorAll('tbody tr[data-pedido]').length > n, antesReintento, { timeout: 3000 }).catch(() => {});
+    const todos = await p.locator('tbody tr[data-pedido]').evaluateAll((trs) => trs.map((t) => t.dataset.pedido));
+    check('tras un error, "Ver más" trae la página que faltaba (no la siguiente)', todos.length === 65 && todos.includes('2000') && todos.includes('2009'), `${todos.length} filas`);
+    await p.evaluate((s) => localStorage.setItem('dem-admin-v1', s), estadoGuardado);
 
     seccion('Demo: consultas');
     await p.goto(BASE + 'admin/index.html#consultas');

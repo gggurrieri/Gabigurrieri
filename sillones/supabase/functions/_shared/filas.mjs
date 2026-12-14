@@ -26,7 +26,7 @@ export function modeloDesdeFila(f) {
   return {
     id: f.id, slug: f.slug, nombre: f.nombre, tipo: f.tipo, material: f.material,
     descripcion: f.descripcion, plazoDias: f.plazo_dias, destacado: f.destacado,
-    publicado: f.publicado, aMedida: f.a_medida, tieneOrientacion: f.tiene_orientacion,
+    publicado: f.publicado, noListado: !!f.no_listado, aMedida: f.a_medida, tieneOrientacion: f.tiene_orientacion,
     creadoEn: f.creado_en,
     opciones: (f.opciones_cuerpos ?? []).slice().sort(porOrden).map(opcionDesdeFila),
     telas: (f.telas ?? []).slice().sort(porOrden).map(telaDesdeFila),

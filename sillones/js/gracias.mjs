@@ -60,7 +60,8 @@ async function seguirPedido(cont, datos, numero, token) {
     if (p && ESTADOS_PAGADOS.includes(p.estado)) {
       crearCarrito(globalThis.localStorage).vaciar();
       mostrar('pagado', nodo('h1', null, `¡Pago aprobado! Pedido #${numero}`),
-        nodo('p', null, 'Te mandamos el detalle por email. Te avisamos cuando tu pedido esté en fabricación.'),
+        nodo('p', null, `${p.medio === 'tarjeta' ? 'Te mandamos la confirmación por email. ' : ''}`
+          + 'Desde DEM te vamos a contactar por WhatsApp o por email para coordinar la entrega.'),
         enlace('Seguir mirando productos', 'productos.html', 'boton boton--claro'));
       return;
     }
@@ -77,7 +78,7 @@ async function seguirPedido(cont, datos, numero, token) {
       );
       mostrar('transferencia', nodo('h1', null, `Pedido #${numero} recibido`),
         nodo('p', null, 'Para confirmarlo, hacé la transferencia con estos datos:'), datosTransf,
-        nodo('p', 'gracias__nota', 'Te avisamos por email cuando la recibamos.'));
+        nodo('p', 'gracias__nota', 'Cuando la recibamos, desde DEM te contactamos por WhatsApp o por email para coordinar la fabricación y la entrega.'));
       return;
     }
     if (p && p.resultadoPago === 'rechazado') {
@@ -91,7 +92,7 @@ async function seguirPedido(cont, datos, numero, token) {
     const transcurrido = Date.now() - inicio;
     if (transcurrido >= LIMITE_MS) {
       mostrar('confirmando', nodo('h1', null, `Pedido #${numero}`),
-        nodo('p', null, 'Estamos confirmando tu pago. Te avisamos por email.'),
+        nodo('p', null, 'Estamos confirmando tu pago. Cuando se apruebe, te llega la confirmación por email.'),
         enlace('Seguir mirando productos', 'productos.html', 'boton boton--claro'));
       return;
     }

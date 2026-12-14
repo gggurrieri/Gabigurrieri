@@ -1,6 +1,6 @@
 // Edge Function: consulta a medida (pública, sin login). Valida con las mismas reglas que el
 // navegador, sube la foto (opcional) al bucket privado `consultas` e inserta con la service role.
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.45';
 import { validarConsulta, consultaAFila } from '../_shared/consulta.mjs';
 
 const MAX_CUERPO = 7_500_000; // ~5 MB de foto en base64 + texto

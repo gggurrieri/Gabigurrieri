@@ -4,6 +4,7 @@ import { decir } from './avisos.mjs';
 import { formatoPesos } from '../../lib/precio.mjs';
 import {
   ETIQUETAS_ESTADO, AVISO_DEVOLUCION, proximoEstado, puedeCancelar, textoAlerta, alertaPendiente, textoConfirmarPago,
+  puedeRevertirArrepentimiento, textoConfirmarRevertir,
 } from './pedidos-logica.mjs';
 
 const TAMANO_PAGINA = 50;
@@ -42,15 +43,18 @@ export async function pantallaPedidos(ctx) {
   // (se piden aparte, así no se esconden en otra página).
   async function cargar(desdeCero) {
     const mio = ++token;
-    if (desdeCero) { pagina = 0; vistos = 0; }
-    else pagina += 1;
+    // La página siguiente se pide sin tocar `pagina`: solo avanza si la carga salió bien (si falla, "Ver más"
+    // vuelve a pedir la misma página y no se saltea ninguna).
+    const pedida = desdeCero ? 0 : pagina + 1;
     const filtrando = estado.value !== 'todos' || buscar.value.trim() !== '';
     try {
       const [alertas, r] = await Promise.all([
         desdeCero ? (filtrando ? [] : datos.listarAlertasPendientes()) : null,
-        datos.listarPedidos({ estado: estado.value, q: buscar.value, pagina, tamano: TAMANO_PAGINA }),
+        datos.listarPedidos({ estado: estado.value, q: buscar.value, pagina: pedida, tamano: TAMANO_PAGINA }),
       ]);
       if (mio !== token) return;
+      pagina = pedida;
+      if (desdeCero) vistos = 0;
       if (desdeCero) { vaciar(cuerpo); enAlertas = new Set(alertas.map((p) => p.id)); alertas.forEach((p) => cuerpo.append(filaPedido(p))); }
       const resto = r.pedidos.filter((p) => !enAlertas.has(p.id));
       resto.forEach((p) => cuerpo.append(filaPedido(p)));
@@ -89,9 +93,9 @@ export async function pantallaPedido(ctx, id) {
   const mensaje = h('div', { class: 'mensajes' });
   const contenido = h('div', { class: 'editor' });
 
-  async function cambiar(cambios, textoOk) {
+  async function cambiar(cambios, textoOk, accion = () => datos.actualizarPedido(p.id, cambios)) {
     try {
-      p = await datos.actualizarPedido(p.id, cambios);
+      p = await accion();
       dibujar();
       decir(mensaje, 'ok', textoOk);
     } catch (err) {
@@ -106,10 +110,38 @@ export async function pantallaPedido(ctx, id) {
     if (!confirm(`${textoAlerta(p.alerta)}\n\n¿Ya lo revisaste y resolviste? La alerta no se borra: queda anotado que la revisaste vos, con la fecha.`)) return;
     cambiar({ revisarAlerta: p.alerta }, 'Guardado ✓ Marcaste el aviso como revisado.');
   };
+  const atender = () => {
+    if (!confirm(`¿Marcar como atendido el arrepentimiento ${p.arrepentimiento.codigo}? Queda anotado que lo atendiste vos, con la fecha.`)) return;
+    cambiar(null, 'Guardado ✓ Marcaste el arrepentimiento como atendido.', () => datos.atenderArrepentimiento(p.id, p.arrepentimiento.codigo));
+  };
+  const revertir = () => {
+    if (!confirm(textoConfirmarRevertir(p))) return;
+    const previo = ETIQUETAS_ESTADO[p.estadoAntesArrepentimiento];
+    cambiar(null, `Guardado ✓ Revertiste el arrepentimiento: el pedido volvió a "${previo}".`, () => datos.revertirArrepentimiento(p.id));
+  };
   const cancelar = () => {
     if (!confirm(`¿Cancelar el pedido #${p.numero}? Si el cliente ya pagó, después tenés que devolverle el dinero. No se puede deshacer.`)) return;
     cambiar({ estado: 'cancelado' }, 'Guardado ✓ El pedido quedó cancelado.');
   };
+
+  // Solicitud del Botón de Arrepentimiento: datos, atención (quién y cuándo) y, si se cargó por error, revertirla.
+  function bloqueArrepentimiento() {
+    const a = p.arrepentimiento;
+    const arrepentido = p.estado === 'arrepentido';
+    return h('div', { class: 'aviso aviso--ok', 'data-arrepentimiento': true },
+      h('p', {}, 'El cliente usó el Botón de Arrepentimiento. Código: ', h('strong', {}, a?.codigo ?? '(sin código)')),
+      a?.fueraDePlazo ? h('p', {}, 'Lo pidió fuera del plazo de 10 días desde la entrega: hay que analizar el caso.') : null,
+      a?.motivo ? h('p', {}, `Motivo: ${a.motivo}`) : null,
+      arrepentido ? h('p', {}, h('strong', {}, AVISO_DEVOLUCION)) : null,
+      p.arrepentimientoRevertidoEn ? h('p', { 'data-arrepentimiento-revertido': true },
+        `Arrepentimiento revertido el ${fechaHora(p.arrepentimientoRevertidoEn)}${p.arrepentimientoRevertidoPor ? ` por ${p.arrepentimientoRevertidoPor}` : ''}.`) : null,
+      a?.atendido ? h('p', { class: 'ayuda', 'data-arrepentimiento-atendido': true },
+        `Atendido el ${fechaHora(a.atendidoEn)}${a.atendidoPor ? ` por ${a.atendidoPor}` : ''}.`) : null,
+      h('div', { class: 'barra-acciones' },
+        a && !a.atendido ? h('button', { type: 'button', class: 'btn btn--chico', onclick: atender }, 'Marcar como atendido') : null,
+        puedeRevertirArrepentimiento(p) ? h('button', { type: 'button', class: 'btn btn--chico btn--peligro', onclick: revertir },
+          `Revertir el arrepentimiento (vuelve a "${ETIQUETAS_ESTADO[p.estadoAntesArrepentimiento]}")`) : null));
+  }
 
   function fila(k, v) { return h('div', { class: 'dato' }, h('dt', {}, k), h('dd', {}, v ?? '—')); }
 
@@ -122,11 +154,7 @@ export async function pantallaPedido(ctx, id) {
         h('button', { type: 'button', class: 'btn btn--chico', onclick: revisar }, 'Ya lo revisé')) : null,
       p.alerta && p.alertaRevisadaEn ? h('div', { class: 'aviso', 'data-alerta-revisada': p.alerta },
         `Alerta revisada el ${fechaHora(p.alertaRevisadaEn)}${p.alertaRevisadaPor ? ` por ${p.alertaRevisadaPor}` : ''}. Era: ${textoAlerta(p.alerta)}`) : null,
-      p.estado === 'arrepentido' ? h('div', { class: 'aviso aviso--ok', 'data-arrepentimiento': true },
-        h('p', {}, 'El cliente usó el Botón de Arrepentimiento. Código: ', h('strong', {}, p.arrepentimiento?.codigo ?? '(sin código)')),
-        p.arrepentimiento?.fueraDePlazo ? h('p', {}, 'Lo pidió fuera del plazo de 10 días: hay que analizar el caso.') : null,
-        p.arrepentimiento?.motivo ? h('p', {}, `Motivo: ${p.arrepentimiento.motivo}`) : null,
-        h('p', {}, h('strong', {}, AVISO_DEVOLUCION))) : null,
+      p.estado === 'arrepentido' || p.arrepentimiento ? bloqueArrepentimiento() : null,
       h('section', { class: 'bloque' },
         h('h2', {}, 'Estado'),
         h('p', {}, h('span', { class: `estado ${claseEstado(p.estado)}`, 'data-estado': p.estado }, ETIQUETAS_ESTADO[p.estado] ?? p.estado),

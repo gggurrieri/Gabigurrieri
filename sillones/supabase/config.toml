@@ -1,0 +1,8 @@
+# Configuración de la CLI de Supabase para las funciones de la tienda (se lee al correr
+# `supabase functions deploy` desde sillones/). Solo se fija lo que no puede quedar por defecto.
+project_id = "sillones"
+
+# Nave no manda la clave de Supabase en sus avisos: la autenticidad la da la firma que comprueba el
+# conector (lib/pagos.mjs). Con la verificación de JWT por defecto, cada aviso fallaría con 401.
+[functions.webhook-pago]
+verify_jwt = false

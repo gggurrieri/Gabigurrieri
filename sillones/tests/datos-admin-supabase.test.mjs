@@ -16,6 +16,8 @@ test('payloadGuardarModelo: forma snake_case y descarta combinaciones huérfanas
   assert.equal(p.modelo.id, uuid(1));
   assert.equal(p.modelo.plazo_dias, 30);
   assert.equal(p.modelo.a_medida, false);
+  assert.equal(p.modelo.no_listado, false);
+  assert.equal(payloadGuardarModelo({ ...modelo(), noListado: true }).modelo.no_listado, true);
   assert.equal('fotos' in p, false);
   assert.deepEqual(p.opciones[1], { id: uuid(3), cuerpos: 3, precio: 895000, precio_anterior: null, ancho: 200, profundidad: 90, alto: 85, alto_asiento: 45, chaise: null, activo: true, orden: 1 });
   assert.equal(p.telas[1].color_hex, '#1a1a1a');
@@ -409,4 +411,60 @@ test('guardarConfig: upsert de las claves dadas y valida', async () => {
   assert.deepEqual(up[2], { onConflict: 'clave' });
   assert.equal(r.cuotas_sin_interes, 3);
   await assert.rejects(crearDatosAdminSupabase(c).guardarConfig({ cuotas_sin_interes: 1 }), /datos_invalidos/);
+});
+
+// ───────── I7: arrepentimientos desde el panel ─────────
+test('pedidoDesdeFila: estado anterior al arrepentimiento, reversión y atención', async () => {
+  const c = clienteTabla(() => ok([filaPedido({
+    estado: 'arrepentido', estado_antes_arrepentimiento: 'entregado', arrepentimiento_revertido_en: null, arrepentimiento_revertido_por: null,
+    arrepentimientos: [
+      { codigo: 'ARR-VIEJO1', fuera_de_plazo: false, motivo: '', atendido: true, atendido_en: '2026-12-02T00:00:00Z', atendido_por: 'a@b.c', creado_en: '2026-12-01T00:00:00Z' },
+      { codigo: 'ARR-NUEVO1', fuera_de_plazo: true, motivo: 'x', atendido: false, atendido_en: null, atendido_por: null, creado_en: '2026-12-10T00:00:00Z' },
+    ],
+  })]));
+  const [p] = (await crearDatosAdminSupabase(c).listarPedidos()).pedidos;
+  assert.equal(p.estadoAntesArrepentimiento, 'entregado');
+  assert.equal(p.arrepentimiento.codigo, 'ARR-NUEVO1', 'el más reciente');
+  assert.equal(p.arrepentimiento.atendidoEn, null);
+});
+function clienteArrep({ pedido = {}, arrep = { codigo: 'ARR-ABC123', atendido: false }, filasActualizadas = [{ id: 'x' }] } = {}) {
+  return conSesion(clienteTabla((tabla, ops) => {
+    if (op(ops, 'update')) return ok(filasActualizadas);
+    if (tabla === 'arrepentimientos') return ok(arrep);
+    return ok(filaPedido({ estado: 'arrepentido', estado_antes_arrepentimiento: 'pagado', arrepentimientos: [], ...pedido }));
+  }));
+}
+test('atenderArrepentimiento: atendido = true con cuándo y quién, solo si sigue sin atender', async () => {
+  const c = clienteArrep();
+  await crearDatosAdminSupabase(c).atenderArrepentimiento('p1', 'ARR-ABC123');
+  const upd = c.log.find((x) => op(x.ops, 'update'));
+  assert.equal(upd.tabla, 'arrepentimientos');
+  const campos = op(upd.ops, 'update')[1];
+  assert.equal(campos.atendido, true);
+  assert.equal(campos.atendido_por, 'admin@dem.com');
+  assert.match(campos.atendido_en, /^\d{4}-/);
+  assert.ok(upd.ops.some((o) => o[0] === 'eq' && o[1] === 'codigo' && o[2] === 'ARR-ABC123'));
+  assert.ok(upd.ops.some((o) => o[0] === 'eq' && o[1] === 'pedido_id' && o[2] === 'p1'));
+  assert.ok(upd.ops.some((o) => o[0] === 'eq' && o[1] === 'atendido' && o[2] === false));
+  await assert.rejects(crearDatosAdminSupabase(clienteArrep({ filasActualizadas: [] })).atenderArrepentimiento('p1', 'ARR-ABC123'), /pedido_modificado/);
+});
+test('revertirArrepentimiento: vuelve al estado anterior con guardas y deja constancia', async () => {
+  const c = clienteArrep();
+  await crearDatosAdminSupabase(c).revertirArrepentimiento('p1');
+  const upd = c.log.find((x) => op(x.ops, 'update'));
+  assert.equal(upd.tabla, 'pedidos');
+  const campos = op(upd.ops, 'update')[1];
+  assert.equal(campos.estado, 'pagado');
+  assert.equal(campos.estado_antes_arrepentimiento, null);
+  assert.equal(campos.arrepentimiento_revertido_por, 'admin@dem.com');
+  assert.match(campos.arrepentimiento_revertido_en, /^\d{4}-/);
+  assert.ok(upd.ops.some((o) => o[0] === 'eq' && o[1] === 'estado' && o[2] === 'arrepentido'));
+  assert.ok(upd.ops.some((o) => o[0] === 'eq' && o[1] === 'estado_antes_arrepentimiento' && o[2] === 'pagado'));
+  // Sin estado anterior guardado, o si ya no está arrepentido: no se escribe nada.
+  for (const pedido of [{ estado_antes_arrepentimiento: null }, { estado: 'pagado' }, { estado_antes_arrepentimiento: 'cancelado' }]) {
+    const d = clienteArrep({ pedido });
+    await assert.rejects(crearDatosAdminSupabase(d).revertirArrepentimiento('p1'), /transicion_invalida/);
+    assert.ok(!d.log.some((x) => op(x.ops, 'update')));
+  }
+  await assert.rejects(crearDatosAdminSupabase(clienteArrep({ filasActualizadas: [] })).revertirArrepentimiento('p1'), /pedido_modificado/);
 });

@@ -12,7 +12,11 @@ function resolver(modelo, { opcionId, telaId }) {
 
 export function precioCombinacion(modelo, seleccion) {
   const { opcion, tela } = resolver(modelo, seleccion);
-  return { precio: opcion.precio + tela.recargo, precioAnterior: opcion.precioAnterior ?? null };
+  // El precio anterior es el de la misma combinación: también suma el recargo de la tela (Ruling K).
+  return {
+    precio: opcion.precio + tela.recargo,
+    precioAnterior: opcion.precioAnterior != null ? opcion.precioAnterior + tela.recargo : null,
+  };
 }
 
 export function precioDesde(modelo) {
@@ -26,6 +30,20 @@ export function precioDesde(modelo) {
     }
   }
   return min;
+}
+
+// Precio anterior de la combinación que da el precio "desde" (null si ninguna lo tiene).
+export function precioAnteriorDesde(modelo, desde = precioDesde(modelo)) {
+  if (desde == null) return null;
+  for (const o of modelo.opciones) {
+    for (const t of modelo.telas) {
+      try {
+        const c = precioCombinacion(modelo, { opcionId: o.id, telaId: t.id });
+        if (c.precio === desde && c.precioAnterior) return c.precioAnterior;
+      } catch { /* combinación no disponible */ }
+    }
+  }
+  return null;
 }
 
 export function precioTransferencia(precio, descuentoPct) {

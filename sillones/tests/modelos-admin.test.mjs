@@ -49,6 +49,7 @@ test('duplicarModelo', () => {
 test('modeloNuevo es un borrador válido de editar', () => {
   const m = modeloNuevo();
   assert.equal(m.publicado, false);
+  assert.equal(m.noListado, false);
   assert.equal(m.id, undefined);
   assert.ok(m.opciones.length >= 1 && m.telas.length >= 1);
 });

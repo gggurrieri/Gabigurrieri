@@ -10,7 +10,7 @@
 //   enviarEmail: ({ para, asunto, html }) => Promise<void>,
 //   conector?: conector de pago ya armado (si falta, se elige con elegirConector(env)),
 // }
-import { recalcularPedido, aplicarNotificacion } from './pedido.mjs';
+import { recalcularPedido, aplicarNotificacion, esMismoPago } from './pedido.mjs';
 import { elegirConector } from './pagos.mjs';
 import { validarCliente } from './validacion.mjs';
 import { formatoPesos } from './precio.mjs';
@@ -163,8 +163,20 @@ export async function manejarCrearPago(req, deps) {
       asunto: `Pedido #${numero} pendiente de pago — DEM`,
       html: `<p>Hola ${escapar(cliente.nombre)}, recibimos tu pedido #${numero}.</p>`
         + `<p>Para confirmarlo, transferí <strong>${formatoPesos(pedido.total)}</strong> a: <strong>${escapar(config.cbu_alias)}</strong>.</p>`
-        + '<p>Cuando recibamos la transferencia te avisamos por email.</p>',
+        + '<p>Cuando la recibamos, desde DEM te contactamos por WhatsApp o por email para coordinar la fabricación y la entrega.</p>',
     }, 'pendiente de pago');
+    // Aviso al comercio: el pedido por transferencia se confirma a mano en el panel cuando llega el dinero.
+    if (env.EMAIL_COMERCIO) {
+      await mandarEmail(deps, {
+        para: env.EMAIL_COMERCIO,
+        asunto: `Nuevo pedido por transferencia #${numero}`,
+        html: `<p>Pedido #${numero} por transferencia, pendiente de pago: ${formatoPesos(pedido.total)}.</p>`
+          + `<p>Cliente: ${escapar(cliente.nombre)} (${escapar(cliente.email)}, ${escapar(cliente.telefono)}).</p>`
+          + '<p>Cuando veas la transferencia en la cuenta, pasalo a "Pagado" en el panel y contactá al cliente.</p>',
+      }, 'aviso al comercio (transferencia)');
+    } else {
+      console.warn('crear-pago: EMAIL_COMERCIO sin configurar; no se avisó al comercio del pedido', numero);
+    }
     return responder(CORS_CREAR, { numero, token, cbuAlias: config.cbu_alias, total: pedido.total });
   } catch (e) {
     console.error('crear-pago', e);
@@ -174,17 +186,21 @@ export async function manejarCrearPago(req, deps) {
 
 // ───────── POST webhook-pago ─────────
 // Atomicidad sin transacción (PostgREST no ofrece BEGIN ni SELECT ... FOR UPDATE):
-//  1) se inserta el evento con `on conflict (evento_id) do nothing`: si no se insertó, ya estaba
-//     procesado (yaProcesado) y no se hace nada más;
+//  1) se inserta el evento con `on conflict (evento_id) do nothing`;
 //  2) se calcula el nuevo estado con aplicarNotificacion sobre el pedido leído y se actualiza
 //     con concurrencia optimista: `update ... where id = ? and version = <versión leída>`
 //     (un trigger sube `version` en cada update). Si no actualizó ninguna fila, otro aviso cambió el
 //     pedido en el medio: se relee y se reaplica una vez;
 //  3) si aun así no se pudo (o algo falla después de insertar el evento), se borra el evento y se
 //     responde 500 para que el proveedor reintente y el aviso no se pierda;
-//  4) commit ambiguo (el update se guardó pero falló la respuesta → 500 → reintento): el reintento ve el
-//     pedido ya pagado por la misma referencia y monto y lo trata como idempotente (sin alerta), y los
-//     emails salen una sola vez gracias a `email_pagado_enviado` (ver avisarPagoUnaVez).
+//  4) evento ya guardado (no se insertó): normalmente ya se procesó y no se hace nada más. Pero si el
+//     proceso anterior se cortó entre el paso 1 y el 2 (el worker murió, o falló también el borrado del
+//     evento) el aprobado quedaría perdido: por eso, si el pedido todavía espera ESTE pago (pendiente_pago, o
+//     pagado a mano sin el pago registrado), el aviso se reaplica. Reaplicar es idempotente (paso 5);
+//  5) el mismo pago (misma referencia y monto, esMismoPago) sobre un pedido ya pagado —aunque el panel ya lo
+//     haya pasado a fabricación, enviado o entregado— no es un pago duplicado: no cambia nada. Si el panel lo
+//     marcó pagado a mano antes del aviso, solo se registra el pago (resultado y referencia aprobada);
+//  6) los emails de pago salen una sola vez gracias a `email_pagado_enviado` (ver avisarPagoUnaVez).
 export async function manejarWebhook(req, deps) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_WEBHOOK });
   if (req.method !== 'POST') return responder(CORS_WEBHOOK, { error: 'metodo_no_permitido' }, 405);
@@ -217,7 +233,7 @@ export async function manejarWebhook(req, deps) {
     }
     const evento = { eventoId: ev.eventoId, pagoRef: ev.pagoRef, resultado: ev.resultado, monto: ev.monto };
     insertado = await db.insertarEvento({ eventoId: ev.eventoId, pedidoId: pedido.id, payload: evento });
-    if (!insertado) {
+    if (!insertado && !esperaEstePago(pedido, evento)) {
       // yaProcesado: no se toca el estado, pero si quedaron emails sin mandar (corte tras el update), se mandan.
       await avisarPagoUnaVez(deps, pedido, evento);
       return responder(CORS_WEBHOOK, { ok: true });
@@ -226,20 +242,8 @@ export async function manejarWebhook(req, deps) {
     let aplicado = false;
     for (let intento = 0; intento < 2 && !aplicado; intento++) {
       if (intento > 0) pedido = await db.pedidoPorPagoRef(ev.pagoRef);
-      // Reaplicación del mismo pago (p. ej. un commit ambiguo: el update se guardó pero la respuesta falló,
-      // se borró el evento y el proveedor reintentó): no es un pago duplicado, no se cambia nada.
-      if (yaPagadoPorEste(pedido, evento)) { aplicado = true; break; }
-      const r = aplicarNotificacion(pedido, evento, false);
-      const pasaAPagado = pedido.estado !== 'pagado' && r.estado === 'pagado';
-      const campos = {
-        estado: r.estado,
-        alerta: r.alerta ?? pedido.alerta ?? null,
-        // El último resultado solo cuenta mientras el pedido espera el pago (un rechazo tardío no lo pisa).
-        resultado_pago: pedido.estado === 'pendiente_pago' ? evento.resultado : (pedido.resultado_pago ?? null),
-        pago_ref_aprobado: pasaAPagado ? evento.pagoRef : (pedido.pago_ref_aprobado ?? null),
-      };
-      // Una alerta nueva nunca cuenta como revisada: se borra la marca de revisión que hubiera de una alerta anterior.
-      if (r.alerta) { campos.alerta_revisada_en = null; campos.alerta_revisada_por = null; }
+      const campos = camposDelAviso(pedido, evento, { repetido: !insertado });
+      if (!campos) { aplicado = true; break; } // nada que cambiar (idempotente)
       if (await db.actualizarPagoCondicional(pedido.id, pedido.version, campos) === 1) {
         pedido = { ...pedido, ...campos };
         aplicado = true;
@@ -250,20 +254,50 @@ export async function manejarWebhook(req, deps) {
     return responder(CORS_WEBHOOK, { ok: true });
   } catch (e) {
     console.error('webhook-pago', ev.eventoId, e);
+    // Solo se borra el evento que insertó este intento. Si ya estaba guardado, se deja: el reintento del
+    // proveedor lo reaplica (paso 4).
     if (insertado) await db.borrarEvento(ev.eventoId).catch((e2) => console.error('webhook-pago: no se pudo borrar el evento', ev.eventoId, e2));
     return error500();
   }
 }
 
-// El pedido ya está pagado por ESTE mismo pago (misma referencia y monto): reaplicarlo es idempotente.
-// Un aprobado de otra referencia sobre un pedido pagado sigue siendo pago_duplicado (aplicarNotificacion).
-const yaPagadoPorEste = (pedido, evento) => evento.resultado === 'aprobado' && pedido.estado === 'pagado'
-  && pedido.resultado_pago === 'aprobado' && pedido.pago_ref_aprobado === evento.pagoRef && evento.monto === pedido.total;
+// El pago del aviso ya quedó registrado en el pedido: reaplicarlo es idempotente (y habilita los emails).
+const pagoRegistrado = (pedido, evento) => esMismoPago(pedido, evento)
+  && pedido.pago_ref_aprobado === evento.pagoRef && pedido.resultado_pago === 'aprobado';
+
+// Un aprobado cuyo pago todavía no quedó registrado en el pedido: el pedido sigue pendiente de pago, o el
+// panel lo marcó pagado a mano y falta registrar este pago.
+const esperaEstePago = (pedido, evento) => evento.resultado === 'aprobado'
+  && (pedido.estado === 'pendiente_pago' || (esMismoPago(pedido, evento) && !pagoRegistrado(pedido, evento)));
+
+// Campos a actualizar en el pedido por este aviso, o null si no hay nada que cambiar.
+// `repetido`: el evento ya estaba guardado (reaplicación tras un corte); si el resultado sería el mismo
+// que ya tiene el pedido (p. ej. la misma alerta), no se toca nada, así no se borra una revisión.
+function camposDelAviso(pedido, evento, { repetido }) {
+  if (pagoRegistrado(pedido, evento)) return null;
+  if (esMismoPago(pedido, evento)) {
+    // Pagado a mano antes de que llegara el aviso: se registra el pago, sin cambiar el estado ni alertar.
+    return { resultado_pago: 'aprobado', pago_ref_aprobado: evento.pagoRef };
+  }
+  const r = aplicarNotificacion(pedido, evento, false);
+  if (repetido && r.estado === pedido.estado && (r.alerta ?? null) === (pedido.alerta ?? null)) return null;
+  const pasaAPagado = pedido.estado !== 'pagado' && r.estado === 'pagado';
+  const campos = {
+    estado: r.estado,
+    alerta: r.alerta ?? pedido.alerta ?? null,
+    // El último resultado solo cuenta mientras el pedido espera el pago (un rechazo tardío no lo pisa).
+    resultado_pago: pedido.estado === 'pendiente_pago' ? evento.resultado : (pedido.resultado_pago ?? null),
+    pago_ref_aprobado: pasaAPagado ? evento.pagoRef : (pedido.pago_ref_aprobado ?? null),
+  };
+  // Una alerta nueva nunca cuenta como revisada: se borra la marca de revisión que hubiera de una alerta anterior.
+  if (r.alerta) { campos.alerta_revisada_en = null; campos.alerta_revisada_por = null; }
+  return campos;
+}
 
 // Emails de pago aprobado, una sola vez por pedido: se "reserva" el envío con un update condicional
 // (email_pagado_enviado false → true) antes de mandar, así dos avisos en paralelo no los duplican.
 async function avisarPagoUnaVez(deps, pedido, evento) {
-  if (!yaPagadoPorEste(pedido, evento) || pedido.email_pagado_enviado) return;
+  if (!pagoRegistrado(pedido, evento) || pedido.email_pagado_enviado) return;
   if (!(await deps.db.marcarEmailPagado(pedido.id))) return;
   await avisarPago(deps, pedido);
 }
@@ -276,7 +310,7 @@ async function avisarPago(deps, pedido) {
       para: pedido.cliente.email,
       asunto: `¡Pago aprobado! Pedido #${n} — DEM`,
       html: `<p>Hola ${nombre}, recibimos el pago de tu pedido #${n} por ${formatoPesos(pedido.total)}.</p>`
-        + '<p>Te vamos a avisar cuando esté en fabricación y cuando salga para tu casa.</p>',
+        + '<p>Desde DEM te vamos a contactar por WhatsApp o por email para coordinar la entrega.</p>',
     }, 'pago aprobado');
   }
   if (deps.env.EMAIL_COMERCIO) {

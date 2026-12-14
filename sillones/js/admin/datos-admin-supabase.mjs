@@ -4,7 +4,7 @@
 import { modeloDesdeFila, fotoDesdeFila, SELECT_MODELO } from '../../lib/filas.mjs';
 import { validarModelo, validarParaPublicar } from '../../lib/modelos-admin.mjs';
 import { zonaDesdeFila, configDesdeFilas } from '../../lib/filas.mjs';
-import { esTransicionValida } from './pedidos-logica.mjs';
+import { esTransicionValida, puedeRevertirArrepentimiento } from './pedidos-logica.mjs';
 import { ESTADOS_CONSULTA } from './consultas-logica.mjs';
 import { validarZonas } from './envios-logica.mjs';
 import { validarContenido } from './contenido-logica.mjs';
@@ -25,7 +25,7 @@ export function payloadGuardarModelo(m) {
     modelo: {
       id: m.id, slug: m.slug, nombre: m.nombre, tipo: m.tipo, material: m.material ?? '',
       descripcion: m.descripcion ?? '', plazo_dias: m.plazoDias, destacado: !!m.destacado,
-      publicado: !!m.publicado, a_medida: !!m.aMedida, tiene_orientacion: !!m.tieneOrientacion,
+      publicado: !!m.publicado, no_listado: !!m.noListado, a_medida: !!m.aMedida, tiene_orientacion: !!m.tieneOrientacion,
     },
     opciones: m.opciones.map((o, i) => ({
       id: o.id, cuerpos: o.cuerpos, precio: o.precio, precio_anterior: o.precioAnterior ?? null,
@@ -51,11 +51,16 @@ export function pedidoDesdeFila(f, arrepentimiento = null) {
     entregadoEn: f.entregado_en ?? null, creadoEn: f.creado_en, arrepentimiento,
     alertaRevisadaEn: f.alerta_revisada_en ?? null, alertaRevisadaPor: f.alerta_revisada_por ?? null,
     pagoManualEn: f.pago_manual_en ?? null, pagoManualPor: f.pago_manual_por ?? null,
+    estadoAntesArrepentimiento: f.estado_antes_arrepentimiento ?? null,
+    arrepentimientoRevertidoEn: f.arrepentimiento_revertido_en ?? null, arrepentimientoRevertidoPor: f.arrepentimiento_revertido_por ?? null,
   };
 }
 export const arrepentimientoDesdeFila = (a) => ({
-  codigo: a.codigo, fueraDePlazo: !!a.fuera_de_plazo, motivo: a.motivo ?? '', atendido: !!a.atendido, creadoEn: a.creado_en,
+  codigo: a.codigo, fueraDePlazo: !!a.fuera_de_plazo, motivo: a.motivo ?? '', atendido: !!a.atendido,
+  atendidoEn: a.atendido_en ?? null, atendidoPor: a.atendido_por ?? null, creadoEn: a.creado_en,
 });
+// Si el pedido tiene más de una solicitud (p. ej. se revirtió una y el cliente volvió a pedir), vale la más reciente.
+const ultimoArrepentimiento = (filas) => (filas ?? []).slice().sort((a, b) => String(b.creado_en).localeCompare(String(a.creado_en)))[0] ?? null;
 export function consultaDesdeFila(f) {
   return {
     id: f.id, modeloId: f.modelo_id ?? null, modeloNombre: f.modelos?.nombre ?? null, nombre: f.nombre, telefono: f.telefono,
@@ -81,7 +86,10 @@ export function crearDatosAdminSupabase(cliente) {
     if (!fila) return null;
     return pedidoDesdeEmbebido(fila);
   }
-  const pedidoDesdeEmbebido = (f) => pedidoDesdeFila(f, f.arrepentimientos?.[0] ? arrepentimientoDesdeFila(f.arrepentimientos[0]) : null);
+  const pedidoDesdeEmbebido = (f) => {
+    const a = ultimoArrepentimiento(f.arrepentimientos);
+    return pedidoDesdeFila(f, a ? arrepentimientoDesdeFila(a) : null);
+  };
   async function emailActual() {
     try {
       const { data } = await cliente.auth.getSession();
@@ -218,6 +226,28 @@ export function crearDatosAdminSupabase(cliente) {
       let consulta = cliente.from('pedidos').update(campos).eq('id', id).eq('estado', actual.estado);
       if (revisa) consulta = consulta.eq('alerta', cambios.revisarAlerta).is('alerta_revisada_en', null);
       const filas = comprobar(await consulta.select('id'));
+      if (!filas?.length) throw new Error('pedido_modificado');
+      return pedidoPorId(id);
+    },
+    // ───── Arrepentimientos ─────
+    // Marca atendida la solicitud (cuándo y quién), solo si es de este pedido y sigue sin atender.
+    async atenderArrepentimiento(pedidoId, codigo) {
+      const filas = comprobar(await cliente.from('arrepentimientos')
+        .update({ atendido: true, atendido_en: new Date().toISOString(), atendido_por: await emailActual() })
+        .eq('pedido_id', pedidoId).eq('codigo', codigo).eq('atendido', false).select('id'));
+      if (!filas?.length) throw new Error('pedido_modificado');
+      return pedidoPorId(pedidoId);
+    },
+    // Arrepentimiento cargado por error: el pedido vuelve al estado que tenía (lo guardó la función al aplicarlo).
+    // El update lleva las guardas del estado y del estado anterior que leímos; la solicitud no se borra.
+    async revertirArrepentimiento(id) {
+      const actual = comprobar(await cliente.from('pedidos').select('id, estado, estado_antes_arrepentimiento').eq('id', id).maybeSingle());
+      if (!actual) throw new Error('no_encontrado');
+      const previo = actual.estado_antes_arrepentimiento;
+      if (!puedeRevertirArrepentimiento({ estado: actual.estado, estadoAntesArrepentimiento: previo })) throw new Error('transicion_invalida');
+      const filas = comprobar(await cliente.from('pedidos')
+        .update({ estado: previo, estado_antes_arrepentimiento: null, arrepentimiento_revertido_en: new Date().toISOString(), arrepentimiento_revertido_por: await emailActual() })
+        .eq('id', id).eq('estado', 'arrepentido').eq('estado_antes_arrepentimiento', previo).select('id'));
       if (!filas?.length) throw new Error('pedido_modificado');
       return pedidoPorId(id);
     },

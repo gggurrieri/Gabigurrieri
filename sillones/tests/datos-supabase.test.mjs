@@ -23,6 +23,12 @@ test('modeloDesdeFila produce la forma camelCase del modelo', () => {
   assert.deepEqual(modeloDesdeFila(fila), sofaRoma);
 });
 
+test('modeloDesdeFila: no_listado → noListado (por defecto false)', () => {
+  assert.equal(modeloDesdeFila({ ...fila, no_listado: true }).noListado, true);
+  const { no_listado, ...sinColumna } = { ...fila, no_listado: undefined };
+  assert.equal(modeloDesdeFila(sinColumna).noListado, false);
+});
+
 test('crearDatosSupabase con cliente simulado', async () => {
   const consulta = (data) => {
     const q = { select: () => q, eq: () => q, order: () => q, maybeSingle: () => Promise.resolve({ data: data[0] ?? null, error: null }), then: (res, rej) => Promise.resolve({ data, error: null }).then(res, rej) };

@@ -313,6 +313,55 @@
           "telaId": null
         }
       ]
+    },
+    {
+      "material": "Lino",
+      "plazoDias": 0,
+      "destacado": true,
+      "publicado": true,
+      "noListado": true,
+      "aMedida": false,
+      "tieneOrientacion": false,
+      "desactivadas": [],
+      "id": "m-prueba-no-listada",
+      "slug": "prueba-no-listada",
+      "nombre": "Producto de prueba (no listado)",
+      "tipo": "otro",
+      "descripcion": "Publicado pero no listado: no aparece en el catálogo ni en el inicio y se compra solo con el enlace directo. Sirve para la prueba real controlada del pago.",
+      "creadoEn": "2026-12-06T12:00:00Z",
+      "opciones": [
+        {
+          "id": "p1",
+          "cuerpos": 1,
+          "precio": 1000,
+          "precioAnterior": null,
+          "ancho": 50,
+          "profundidad": 50,
+          "alto": 50,
+          "altoAsiento": null,
+          "chaise": null,
+          "activo": true
+        }
+      ],
+      "telas": [
+        {
+          "id": "gris",
+          "nombre": "Gris",
+          "colorHex": "#b0a4a0",
+          "recargo": 0,
+          "fotoPath": null,
+          "activo": true
+        }
+      ],
+      "fotos": [
+        {
+          "id": "f9",
+          "path": "modelo-oculto.svg",
+          "orden": 0,
+          "esPortada": true,
+          "telaId": null
+        }
+      ]
     }
   ],
   "zonas": [

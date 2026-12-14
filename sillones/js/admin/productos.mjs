@@ -46,7 +46,8 @@ export async function pantallaLista(ctx) {
         h('td', {}, h('a', { href: `#producto/${m.id}` }, m.nombre)),
         h('td', {}, TIPOS[m.tipo] ?? m.tipo),
         h('td', {}, desde.length ? `Desde ${formatoPesos(Math.min(...desde))}` : '—'),
-        h('td', {}, h('span', { class: `estado ${m.publicado ? 'estado--si' : 'estado--no'}` }, m.publicado ? 'Publicado' : 'Oculto')),
+        h('td', {}, h('span', { class: `estado ${m.publicado ? 'estado--si' : 'estado--no'}` }, m.publicado ? 'Publicado' : 'Oculto'),
+          m.publicado && m.noListado ? h('small', { class: 'ayuda', 'data-no-listado': true }, ' No listado') : null),
         h('td', { class: 'acciones' },
           h('a', { class: 'btn btn--chico', href: `#producto/${m.id}` }, 'Editar'),
           h('button', { type: 'button', class: 'btn btn--chico', onclick: () => duplicar(m) }, 'Duplicar'))));
@@ -162,7 +163,9 @@ export async function pantallaEditor(ctx, id) {
     h('div', { class: 'tildes' },
       tilde('destacado', 'Destacado', 'Aparece primero en la tienda.'),
       tilde('tieneOrientacion', 'Se elige orientación (izquierda o derecha)', 'Para esquineros con chaise.'),
-      tilde('aMedida', 'Se puede pedir a medida', 'Muestra el pedido de medidas especiales (se cotiza por consulta).')));
+      tilde('aMedida', 'Se puede pedir a medida', 'Muestra el pedido de medidas especiales (se cotiza por consulta).'),
+      tilde('noListado', 'No listar en el catálogo ni en el inicio',
+        'Publicado, se compra solo con el link directo a su página. Sirve para la prueba real de pago con un producto de monto mínimo.')));
 
   // ── Opciones de cuerpos ──
   function dibujarOpciones() {

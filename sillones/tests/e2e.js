@@ -70,6 +70,51 @@ function puertoAbierto(port) {
     check('Inicio: destacado con precio $', /\$\s?\d/.test(txt), txt);
     check('Inicio: título de config', (await p.locator('h1').innerText()).includes('Sillones y sofás hechos en Argentina'));
     check('Inicio: banda de confianza con cuotas', /cuotas sin interés/i.test(await p.locator('[data-confianza]').innerText().catch(() => '')));
+    check('Inicio: no lista el producto no listado', (await p.locator('[data-destacado="prueba-no-listada"]').count()) === 0);
+    const hrefDestacado = await p.locator('[data-destacado] a').first().getAttribute('href').catch(() => null);
+    check('Inicio: la tarjeta lleva a producto.html?m=', /^producto\.html\?m=[a-z0-9-]+$/.test(hrefDestacado || ''), String(hrefDestacado));
+    await p.locator('[data-destacado] a').first().click();
+    await p.waitForSelector('[data-precio], [data-no-disponible]', { timeout: 5000 }).catch(() => {});
+    check('Inicio: la tarjeta abre una ficha con precio', (await p.locator('[data-precio]').count()) === 1
+      && (await p.locator('[data-no-disponible]').count()) === 0, p.url());
+
+    /* ---------- Producto publicado y no listado (prueba real controlada) ---------- */
+    seccion('Producto no listado');
+    errs = [];
+    await p.goto(BASE + 'productos.html?demo=1');
+    await p.waitForSelector('[data-producto]', { timeout: 5000 }).catch(() => {});
+    check('No listado: no aparece en el catálogo', (await p.locator('[data-producto="prueba-no-listada"]').count()) === 0);
+    await p.goto(BASE + 'carrito.html?demo=1');
+    await p.evaluate(() => localStorage.clear());
+    await p.goto(BASE + 'producto.html?m=prueba-no-listada&demo=1');
+    await p.waitForSelector('[data-precio], [data-no-disponible]', { timeout: 5000 }).catch(() => {});
+    check('No listado: la ficha abre con el enlace directo', (await p.locator('[data-precio]').innerText().catch(() => '')).includes('$1.000'));
+    await p.getByRole('button', { name: 'Agregar al carrito' }).click();
+    await p.waitForSelector('[data-agregado]');
+    await p.goto(BASE + 'carrito.html?demo=1');
+    await p.waitForSelector('[data-item]');
+    const filaNoListado = await p.locator('[data-item]').first().innerText();
+    check('No listado: se puede comprar (queda en el carrito con precio)', filaNoListado.includes('Producto de prueba') && filaNoListado.includes('$1.000') && !filaNoListado.includes('Ya no está disponible'), filaNoListado);
+    check('No listado: pagar habilitado', (await p.locator('[data-ir-pagar]').getAttribute('aria-disabled')) !== 'true');
+    await p.evaluate(() => localStorage.clear());
+    check('No listado: sin errores', errs.length === 0, errs.join(' | '));
+
+    /* ---------- Cuotas en 0: no se promete ninguna ---------- */
+    seccion('Cuotas en 0');
+    errs = [];
+    await p.evaluate(() => localStorage.setItem('dem-admin-v1', JSON.stringify({ config: { cuotas_sin_interes: 0 } })));
+    await p.goto(BASE + 'index.html?demo=1');
+    await p.waitForSelector('[data-confianza] li', { timeout: 5000 }).catch(() => {});
+    const banda0 = await p.locator('[data-confianza]').innerText().catch(() => '');
+    check('Cuotas 0: el inicio no promete cuotas', !/cuotas/i.test(banda0) && /Envío a domicilio/.test(banda0), banda0);
+    await p.goto(BASE + 'productos.html?demo=1');
+    await p.waitForSelector('[data-producto]', { timeout: 5000 }).catch(() => {});
+    check('Cuotas 0: el catálogo no promete cuotas', !/cuotas/i.test(await p.locator('main').innerText()));
+    await p.goto(BASE + 'producto.html?m=sofa-roma&demo=1');
+    await p.waitForSelector('[data-bloque-precio]', { timeout: 5000 }).catch(() => {});
+    check('Cuotas 0: la ficha no promete cuotas', !/cuotas/i.test(await p.locator('[data-bloque-precio]').innerText().catch(() => 'cuotas')));
+    await p.evaluate(() => localStorage.clear());
+    check('Cuotas 0: sin errores', errs.length === 0, errs.join(' | '));
 
     await p.goto(BASE + 'preguntas.html?demo=1');
     await p.waitForSelector('details summary', { timeout: 5000 }).catch(() => {});

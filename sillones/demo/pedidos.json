@@ -159,8 +159,13 @@
         "fueraDePlazo": false,
         "motivo": "Me arrepentí de la compra.",
         "atendido": false,
-        "creadoEn": "2026-12-09T12:00:00Z"
-      }
+        "creadoEn": "2026-12-09T12:00:00Z",
+        "atendidoEn": null,
+        "atendidoPor": null
+      },
+      "estadoAntesArrepentimiento": "pagado",
+      "arrepentimientoRevertidoEn": null,
+      "arrepentimientoRevertidoPor": null
     },
     {
       "id": "demo-p-1005",

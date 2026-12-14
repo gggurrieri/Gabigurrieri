@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filtrarModelos, ordenarModelos, leerFiltros, filtrosAQuery, valoresDisponibles } from '../lib/catalogo-filtros.mjs';
+import { filtrarModelos, ordenarModelos, leerFiltros, filtrosAQuery, valoresDisponibles, modelosListados } from '../lib/catalogo-filtros.mjs';
 import { sofaRoma, esquineroRoma } from './fixtures.mjs';
 
 const ambos = [sofaRoma, esquineroRoma];
@@ -59,4 +59,10 @@ test('valoresDisponibles', () => {
   assert.deepEqual(v.tipos, ['esquinero', 'sofa']);
   assert.deepEqual(v.cuerpos, [2, 3]);
   assert.deepEqual(v.materiales, ['Pana']);
+});
+
+test('modelosListados: saca los no listados y los que no tienen ninguna combinación con precio', () => {
+  const noListado = { ...sofaRoma, slug: 'prueba-no-listada', noListado: true };
+  const sinPrecio = { ...esquineroRoma, slug: 'sin-precio', opciones: [] };
+  assert.deepEqual(modelosListados([sofaRoma, noListado, esquineroRoma, sinPrecio]).map((m) => m.slug), ['sofa-roma', 'esquinero-roma']);
 });

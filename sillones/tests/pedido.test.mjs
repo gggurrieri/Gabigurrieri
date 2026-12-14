@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recalcularPedido, aplicarNotificacion } from '../lib/pedido.mjs';
+import { recalcularPedido, aplicarNotificacion, esMismoPago } from '../lib/pedido.mjs';
 import { sofaRoma, esquineroRoma, zonasEjemplo as zonas } from './fixtures.mjs';
 
 const base = { modelos: [sofaRoma], zonas, config: { descuento_transferencia_pct: 10, retiro_habilitado: true } };
@@ -97,3 +97,33 @@ for (const estado of ['pendiente_pago', 'pagado', 'en_fabricacion', 'enviado', '
     assert.deepEqual(aplicarNotificacion({ estado, total: T }, { resultado: 'aprobado', monto: T }, false), { procesar: true, estado: esperado, alerta });
   });
 }
+
+const p0 = (estado) => ({ estado, total: T, pago_ref: 'ref-a', pago_ref_aprobado: null });
+// I4: el MISMO pago (misma referencia y monto) sobre un pedido ya pagado —o que el panel ya avanzó o marcó
+// pagado a mano— no es un pago duplicado. Otro pago (otra referencia) u otro monto sí.
+for (const estado of ['pagado', 'en_fabricacion', 'enviado', 'entregado']) {
+  test(`esMismoPago y aplicarNotificacion: ${estado} con la misma referencia y monto no alerta`, () => {
+    const aprobadoPorWebhook = { estado, total: T, pago_ref: 'ref-a', pago_ref_aprobado: 'ref-a' };
+    const pagadoAMano = { estado, total: T, pago_ref: 'ref-a', pago_ref_aprobado: null };
+    const ev = { resultado: 'aprobado', pagoRef: 'ref-a', monto: T };
+    for (const p of [aprobadoPorWebhook, pagadoAMano]) {
+      assert.equal(esMismoPago(p, ev), true);
+      assert.deepEqual(aplicarNotificacion(p, ev, false), { procesar: true, estado, alerta: null });
+    }
+    // Otro pago (otra referencia que la que pagó el pedido) u otro monto: pago_duplicado.
+    const otroPago = { ...aprobadoPorWebhook, pago_ref: 'ref-b' };
+    const evB = { ...ev, pagoRef: 'ref-b' };
+    assert.equal(esMismoPago(otroPago, evB), false);
+    assert.equal(aplicarNotificacion(otroPago, evB, false).alerta, 'pago_duplicado');
+    for (const p of [aprobadoPorWebhook, pagadoAMano]) {
+      assert.equal(esMismoPago(p, { ...ev, monto: 1 }), false);
+      assert.equal(aplicarNotificacion(p, { ...ev, monto: 1 }, false).alerta, 'pago_duplicado');
+    }
+    assert.equal(esMismoPago(p0(estado), { resultado: 'rechazado', pagoRef: 'ref-a', monto: T }), false);
+  });
+}
+test('esMismoPago: nunca en pendiente, cancelado o arrepentido, ni sin referencia', () => {
+  const ev = { resultado: 'aprobado', pagoRef: 'ref-a', monto: T };
+  for (const estado of ['pendiente_pago', 'cancelado', 'arrepentido']) assert.equal(esMismoPago(p0(estado), ev), false);
+  assert.equal(esMismoPago({ estado: 'pagado', total: T }, { resultado: 'aprobado', monto: T }), false);
+});

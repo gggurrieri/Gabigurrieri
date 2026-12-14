@@ -56,7 +56,7 @@ export function telaNueva() {
 export function modeloNuevo() {
   return {
     nombre: '', slug: '', tipo: 'sofa', material: '', descripcion: '', plazoDias: 30,
-    destacado: false, publicado: false, aMedida: false, tieneOrientacion: false,
+    destacado: false, publicado: false, noListado: false, aMedida: false, tieneOrientacion: false,
     opciones: [opcionNueva()], telas: [telaNueva()], desactivadas: [], fotos: [],
   };
 }

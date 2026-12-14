@@ -3,10 +3,12 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 const PLAZO_DIAS = 10;
 
 // Nunca rechaza por plazo: acepta y marca `fueraDePlazo` si pasaron más de 10 días corridos desde la
-// entrega (o desde la compra si todavía no se entregó). Solo rechaza si el pedido ya está cancelado.
-export function evaluarArrepentimiento({ estado, entregadoEn = null, creadoEn }, hoy = new Date()) {
+// entrega (Ley 24.240 art. 34: el plazo corre desde la entrega del producto). Un pedido que todavía no se
+// entregó siempre está en plazo. Solo rechaza si el pedido ya está cancelado o arrepentido.
+// `creadoEn` se acepta por compatibilidad pero no cuenta para el plazo.
+export function evaluarArrepentimiento({ estado, entregadoEn = null }, hoy = new Date()) {
   if (estado === 'cancelado' || estado === 'arrepentido') return { acepta: false, fueraDePlazo: false, motivo: 'ya_cancelado' };
-  const desde = new Date(entregadoEn ?? creadoEn).getTime();
+  const desde = entregadoEn ? new Date(entregadoEn).getTime() : NaN;
   const fueraDePlazo = Number.isFinite(desde) && hoy.getTime() - desde > PLAZO_DIAS * DIA_MS;
   return { acepta: true, fueraDePlazo, motivo: null };
 }

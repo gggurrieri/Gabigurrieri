@@ -20,9 +20,15 @@ test('entregado hace 11 días: acepta pero fuera de plazo (nunca rechaza por pla
 test('exactamente 10 días: en plazo', () => {
   assert.equal(evaluarArrepentimiento({ estado: 'entregado', entregadoEn: haceDias(10), creadoEn: haceDias(40) }, hoy).fueraDePlazo, false);
 });
-test('sin entrega cuenta desde la creación del pedido (acepta strings ISO)', () => {
-  assert.equal(evaluarArrepentimiento({ estado: 'pagado', entregadoEn: null, creadoEn: haceDias(3).toISOString() }, hoy).fueraDePlazo, false);
-  assert.equal(evaluarArrepentimiento({ estado: 'pagado', entregadoEn: null, creadoEn: haceDias(12).toISOString() }, hoy).fueraDePlazo, true);
+test('sin entrega siempre está en plazo, aunque la compra sea vieja (el plazo corre desde la entrega)', () => {
+  for (const estado of ['pendiente_pago', 'pagado', 'en_fabricacion', 'enviado']) {
+    assert.deepEqual(evaluarArrepentimiento({ estado, entregadoEn: null, creadoEn: haceDias(60).toISOString() }, hoy),
+      { acepta: true, fueraDePlazo: false, motivo: null });
+  }
+});
+test('acepta strings ISO en entregadoEn', () => {
+  assert.equal(evaluarArrepentimiento({ estado: 'entregado', entregadoEn: haceDias(3).toISOString(), creadoEn: haceDias(60).toISOString() }, hoy).fueraDePlazo, false);
+  assert.equal(evaluarArrepentimiento({ estado: 'entregado', entregadoEn: haceDias(12).toISOString(), creadoEn: haceDias(13).toISOString() }, hoy).fueraDePlazo, true);
 });
 test('cancelado o arrepentido: ya_cancelado', () => {
   for (const estado of ['cancelado', 'arrepentido']) {
@@ -63,6 +69,7 @@ test('arrepentimiento ok: guarda, cambia estado, manda emails, responde código'
   assert.match(c.codigo, /^ARR-[A-Z0-9]{6}$/);
   assert.equal(c.fueraDePlazo, false);
   assert.equal(deps.db.pedidos[0].estado, 'arrepentido');
+  assert.equal(deps.db.pedidos[0].estado_antes_arrepentimiento, 'entregado', 'guarda el estado anterior para poder revertir');
   assert.equal(deps.db.arrepentimientos.length, 1);
   assert.equal(deps.db.arrepentimientos[0].codigo, c.codigo);
   assert.equal(deps.db.arrepentimientos[0].motivo, 'No me gusta');
@@ -75,6 +82,13 @@ test('fuera de plazo: acepta y lo informa', async () => {
   const c = await (await pedir(deps, { numero: 500, email: 'ana@example.com' })).json();
   assert.equal(c.fueraDePlazo, true);
   assert.equal(deps.db.arrepentimientos[0].fuera_de_plazo, true);
+});
+test('pedido en fabricación comprado hace 30 días: en plazo (todavía no se entregó)', async () => {
+  const deps = crearDeps(); sembrar(deps.db, { estado: 'en_fabricacion', entregado_en: null });
+  const c = await (await pedir(deps, { numero: 500, email: 'ana@example.com' })).json();
+  assert.equal(c.fueraDePlazo, false);
+  assert.equal(deps.db.arrepentimientos[0].fuera_de_plazo, false);
+  assert.ok(deps.emails.every((e) => !/Fuera de plazo|pasaron más de 10 días/i.test(e.html)));
 });
 test('email que no coincide y número inexistente: misma respuesta 404', async () => {
   const deps = crearDeps(); sembrar(deps.db);

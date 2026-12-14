@@ -67,7 +67,7 @@ export async function manejarArrepentimiento(req, deps) {
     if (!ev.acepta) return responder({ error: 'ya_cancelado' }, 409);
 
     // 1) se guarda la solicitud (código único; si choca se prueba otro), 2) se pasa el pedido a 'arrepentido'
-    // con concurrencia optimista. Si el pedido ya no puede arrepentirse, se deshace la solicitud.
+    // con concurrencia optimista, guardando el estado que tenía (el panel puede revertir un arrepentimiento por error). Si el pedido ya no puede arrepentirse, se deshace la solicitud.
     let insertado = false;
     for (let i = 0; i < 5 && !insertado; i++) {
       codigo = generarCodigo();
@@ -85,12 +85,12 @@ export async function manejarArrepentimiento(req, deps) {
           return responder({ error: 'ya_cancelado' }, 409);
         }
       }
-      aplicado = (await db.arrepentirPedido(pedido.id, pedido.version)) === 1;
+      aplicado = (await db.arrepentirPedido(pedido.id, pedido.version, pedido.estado)) === 1;
     }
     if (!aplicado) throw new Error('pedido_modificado_en_paralelo');
 
     const n = pedido.numero;
-    const plazo = ev.fueraDePlazo ? '<p>Tené en cuenta que pasó el plazo de 10 días, así que vamos a analizar tu caso.</p>' : '';
+    const plazo = ev.fueraDePlazo ? '<p>Tené en cuenta que pasaron más de 10 días desde que recibiste el pedido, así que vamos a analizar tu caso.</p>' : '';
     await mandarEmail(deps, {
       para: pedido.cliente.email,
       asunto: `Recibimos tu arrepentimiento — Pedido #${n} — DEM`,

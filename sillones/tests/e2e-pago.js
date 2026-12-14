@@ -165,7 +165,7 @@ const pedido = async (numero) => (await rest(`pedidos?numero=eq.${numero}&select
     await p.getByRole('button', { name: 'Cerrar sin elegir' }).click();
     await p.waitForURL(/gracias\.html\?numero=/);
     await p.waitForFunction(() => document.querySelector('main').innerText.includes('Estamos confirmando tu pago'), null, { timeout: 75000 });
-    check('Gracias: a los 60 s "Estamos confirmando tu pago"', (await p.locator('main').innerText()).includes('Estamos confirmando tu pago. Te avisamos por email'));
+    check('Gracias: a los 60 s "Estamos confirmando tu pago"', (await p.locator('main').innerText()).includes('Estamos confirmando tu pago. Cuando se apruebe, te llega la confirmación por email'));
 
     check('Sin errores de consola', errs.length === 0, errs.join(' | '));
   } catch (e) {

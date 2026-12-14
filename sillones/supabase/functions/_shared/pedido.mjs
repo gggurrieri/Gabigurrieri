@@ -59,13 +59,27 @@ export function recalcularPedido({ items, modelos, zonas, config, entrega, medio
   return { items: calculados, subtotal, envio, descuento, total: subtotal - descuento + envio };
 }
 
+// Estados de un pedido ya cobrado (el panel avanza de pagado a en_fabricacion, enviado y entregado).
+export const ESTADOS_PAGADOS = ['pagado', 'en_fabricacion', 'enviado', 'entregado'];
+
+// El aviso es del MISMO pago que ya pagó el pedido: aprobado, por el total, con la referencia que lo pagó
+// (o, si el panel lo marcó pagado a mano antes del aviso, con la referencia del propio pedido).
+// Reaplicarlo es idempotente: no es un segundo pago.
+export function esMismoPago(pedido, evento) {
+  if (evento.resultado !== 'aprobado' || !evento.pagoRef || evento.monto !== pedido.total) return false;
+  if (!ESTADOS_PAGADOS.includes(pedido.estado)) return false;
+  return evento.pagoRef === (pedido.pago_ref_aprobado ?? pedido.pago_ref);
+}
+
 // Decide qué hacer con un aviso de pago. Un pago se aplica una sola vez y un rechazo tardío no despaga.
-// Solo pendiente_pago pasa a pagado; un segundo aprobado en otro estado genera alerta y no cambia nada.
+// Solo pendiente_pago pasa a pagado; el mismo pago repetido no cambia nada (esMismoPago) y un segundo
+// aprobado en otro estado genera alerta y no cambia nada.
 export function aplicarNotificacion(pedido, evento, yaProcesado) {
   if (yaProcesado) return { procesar: false, estado: pedido.estado, alerta: null };
   const igual = { procesar: true, estado: pedido.estado, alerta: null };
   if (evento.resultado !== 'aprobado') return igual;
   if (pedido.estado === 'cancelado' || pedido.estado === 'arrepentido') return { ...igual, alerta: 'pago_en_pedido_cancelado' };
+  if (esMismoPago(pedido, evento)) return igual;
   if (pedido.estado !== 'pendiente_pago') return { ...igual, alerta: 'pago_duplicado' };
   if (evento.monto !== pedido.total) return { ...igual, alerta: 'monto_distinto' };
   return { procesar: true, estado: 'pagado', alerta: null };

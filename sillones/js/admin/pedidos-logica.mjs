@@ -29,6 +29,16 @@ export function transicionesPermitidas(estado) {
 }
 export const esTransicionValida = (de, a) => transicionesPermitidas(de).includes(a);
 
+// Arrepentimiento cargado por error: vuelve al estado que tenía antes (guardado por el servidor al aplicarlo).
+// Solo si ese estado es uno de la secuencia (en curso o entregado).
+export const puedeRevertirArrepentimiento = (p) => p.estado === 'arrepentido' && SECUENCIA.includes(p.estadoAntesArrepentimiento);
+
+export function textoConfirmarRevertir(p) {
+  const codigo = p.arrepentimiento?.codigo ? ` (código ${p.arrepentimiento.codigo})` : '';
+  return `¿Revertir el arrepentimiento del pedido #${p.numero}${codigo}? El pedido vuelve a "${ETIQUETAS_ESTADO[p.estadoAntesArrepentimiento] ?? p.estadoAntesArrepentimiento}".`
+    + '\n\nHacelo solo si se cargó por error o el cliente desistió. La solicitud no se borra y queda anotado que lo revertiste vos, con la fecha.';
+}
+
 const TEXTOS_ALERTA = {
   monto_distinto: 'El monto que informó el pago no coincide con el total del pedido. Revisá el cobro antes de fabricar.',
   pago_en_pedido_cancelado: 'Llegó un pago de un pedido que ya estaba cancelado o con arrepentimiento. Hay que devolverle el dinero al cliente.',

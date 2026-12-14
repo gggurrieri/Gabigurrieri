@@ -1,7 +1,7 @@
 // Datos del panel en modo demostración: todo queda en localStorage['dem-admin-v1'].
 // Misma interfaz que datos-admin-supabase.mjs. Sin login.
 import { validarModelo, validarParaPublicar } from '../../lib/modelos-admin.mjs';
-import { esTransicionValida, filtrarPedidos, ordenarPedidos, alertaPendiente } from './pedidos-logica.mjs';
+import { esTransicionValida, filtrarPedidos, ordenarPedidos, alertaPendiente, puedeRevertirArrepentimiento } from './pedidos-logica.mjs';
 import { ESTADOS_CONSULTA } from './consultas-logica.mjs';
 import { validarZonas } from './envios-logica.mjs';
 import { validarContenido } from './contenido-logica.mjs';
@@ -143,6 +143,29 @@ export function crearDatosAdminDemo(json, { storage = globalThis.localStorage, b
         if (cambios.estado === 'entregado') p.entregadoEn = ahora;
         if (cambios.estado === 'pagado') { p.pagoManualEn = ahora; p.pagoManualPor = 'demostración'; }
       }
+      escribir(estado);
+      return copiar(p);
+    },
+    // ───── Arrepentimientos ─────
+    async atenderArrepentimiento(pedidoId, codigo) {
+      const estado = leer();
+      const p = estado.pedidos.find((x) => x.id === pedidoId);
+      if (!p) throw new Error('no_encontrado');
+      const a = p.arrepentimiento;
+      if (!a || a.codigo !== codigo || a.atendido) throw new Error('pedido_modificado');
+      Object.assign(a, { atendido: true, atendidoEn: new Date().toISOString(), atendidoPor: 'demostración' });
+      escribir(estado);
+      return copiar(p);
+    },
+    async revertirArrepentimiento(id) {
+      const estado = leer();
+      const p = estado.pedidos.find((x) => x.id === id);
+      if (!p) throw new Error('no_encontrado');
+      if (!puedeRevertirArrepentimiento(p)) throw new Error('transicion_invalida');
+      Object.assign(p, {
+        estado: p.estadoAntesArrepentimiento, estadoAntesArrepentimiento: null,
+        arrepentimientoRevertidoEn: new Date().toISOString(), arrepentimientoRevertidoPor: 'demostración',
+      });
       escribir(estado);
       return copiar(p);
     },

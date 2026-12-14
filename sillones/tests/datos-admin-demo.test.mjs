@@ -236,3 +236,27 @@ test('config: obtener y guardar parcial; valida; el estado guardado también con
   assert.equal(guardado.modelos.length, json.modelos.length);
   assert.equal((await crearDatosAdminDemo({ ...json, ...extra }, { storage }).obtenerConfig()).cuotas_sin_interes, 3);
 });
+
+// I7: arrepentimientos desde el panel demo.
+test('arrepentimiento: marcar atendido guarda cuándo y quién; una sola vez', async () => {
+  const { datos, storage } = nuevo2();
+  const p = await datos.atenderArrepentimiento('demo-p-1004', 'ARR-K7M2QX');
+  assert.equal(p.arrepentimiento.atendido, true);
+  assert.ok(p.arrepentimiento.atendidoEn); assert.equal(p.arrepentimiento.atendidoPor, 'demostración');
+  assert.equal(JSON.parse(storage.getItem('dem-admin-v1')).pedidos.find((x) => x.id === 'demo-p-1004').arrepentimiento.atendido, true);
+  await assert.rejects(datos.atenderArrepentimiento('demo-p-1004', 'ARR-K7M2QX'), /pedido_modificado/);
+  await assert.rejects(datos.atenderArrepentimiento('demo-p-1001', 'ARR-K7M2QX'), /pedido_modificado/, 'sin arrepentimiento');
+  await assert.rejects(datos.atenderArrepentimiento('nada', 'ARR-K7M2QX'), /no_encontrado/);
+});
+test('arrepentimiento: revertir vuelve al estado anterior y deja constancia; solo desde arrepentido', async () => {
+  const { datos } = nuevo2();
+  const antes = await datos.obtenerPedido('demo-p-1004');
+  assert.equal(antes.estadoAntesArrepentimiento, 'pagado');
+  const p = await datos.revertirArrepentimiento('demo-p-1004');
+  assert.equal(p.estado, 'pagado');
+  assert.equal(p.estadoAntesArrepentimiento, null);
+  assert.ok(p.arrepentimientoRevertidoEn); assert.equal(p.arrepentimientoRevertidoPor, 'demostración');
+  assert.equal(p.arrepentimiento.codigo, 'ARR-K7M2QX', 'la solicitud se conserva');
+  await assert.rejects(datos.revertirArrepentimiento('demo-p-1004'), /transicion_invalida/);
+  await assert.rejects(datos.revertirArrepentimiento('demo-p-1001'), /transicion_invalida/);
+});

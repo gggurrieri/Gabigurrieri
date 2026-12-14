@@ -31,7 +31,7 @@ function puertoAbierto(port) {
 function aFilas(cat) {
   const modelos = cat.modelos.map((m) => ({
     id: m.id, slug: m.slug, nombre: m.nombre, tipo: m.tipo, material: m.material, descripcion: m.descripcion,
-    plazo_dias: m.plazoDias, destacado: m.destacado, publicado: m.publicado, a_medida: m.aMedida,
+    plazo_dias: m.plazoDias, destacado: m.destacado, publicado: m.publicado, no_listado: !!m.noListado, a_medida: m.aMedida,
     tiene_orientacion: m.tieneOrientacion, creado_en: m.creadoEn,
     opciones_cuerpos: m.opciones.map((o, i) => ({ id: o.id, orden: i, cuerpos: o.cuerpos, precio: o.precio, precio_anterior: o.precioAnterior,
       ancho: o.ancho, profundidad: o.profundidad, alto: o.alto, alto_asiento: o.altoAsiento, chaise: o.chaise, activo: o.activo })),
@@ -58,6 +58,7 @@ export function createClient() {
 
 (async () => {
   const { manejarCrearPago, manejarWebhook, manejarEstado } = await import('../lib/servidor-pago.mjs');
+  const { firmarSimulado } = await import('../lib/pagos.mjs');
   const { crearDbMemoria } = await import('./db-memoria.mjs');
   const catalogo = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'demo', 'catalogo.json'), 'utf8'));
   const config = { ...catalogo.config, cbu_alias: 'dem.sillones.mp' };
@@ -67,7 +68,7 @@ export function createClient() {
   const deps = {
     db, emails, enviarEmail: async (m) => { emails.push(m); },
     env: { ENTORNO: 'desarrollo', PAGOS_MODO: 'simulado', SIMULADO_SECRETO: 'secreto-de-desarrollo',
-      SITIO_URL: 'http://localhost:8130', SUPABASE_URL: SUPA },
+      SITIO_URL: 'http://localhost:8130', SUPABASE_URL: SUPA, EMAIL_COMERCIO: 'ventas@dem.test' },
   };
   const MANEJADORES = { 'crear-pago': manejarCrearPago, 'webhook-pago': manejarWebhook, 'estado-pedido': manejarEstado };
   const llamadas = [];
@@ -117,9 +118,9 @@ export function createClient() {
   const texto = () => p.locator('main').innerText();
   const esperarTexto = (t, timeout) => p.waitForFunction((x) => document.querySelector('main').innerText.includes(x), t, timeout ? { timeout } : undefined);
 
-  async function cargarCheckout({ medio = 'tarjeta' } = {}) {
+  async function cargarCheckout({ medio = 'tarjeta', it = item } = {}) {
     await p.goto(BASE + 'index.html');
-    await p.evaluate((it) => { sessionStorage.removeItem('dem_demo'); localStorage.setItem('dem-carrito-v1', JSON.stringify([it])); }, item);
+    await p.evaluate((x) => { sessionStorage.removeItem('dem_demo'); localStorage.setItem('dem-carrito-v1', JSON.stringify([x])); }, it);
     await p.goto(BASE + 'checkout.html');
     await p.waitForSelector('form[data-checkout]');
     await p.locator('[name="nombre"]').fill('Ana Pérez');
@@ -130,8 +131,17 @@ export function createClient() {
     await p.locator('[name="cp"]').fill('C1425ABC');
     await p.locator(`[name="medio"][value="${medio}"]`).check({ force: true });
   }
-  async function pagarConTarjeta() {
-    await cargarCheckout();
+  // Aviso firmado del conector simulado, mandado directo al manejador (como un reenvío del proveedor).
+  async function avisoDirecto(evento) {
+    const cuerpo = JSON.stringify(evento);
+    const req = new Request(`${SUPA}/functions/v1/webhook-pago`, {
+      method: 'POST', body: cuerpo,
+      headers: { 'content-type': 'application/json', 'x-firma-simulada': await firmarSimulado(deps.env.SIMULADO_SECRETO, cuerpo) },
+    });
+    return (await manejarWebhook(req, deps)).status;
+  }
+  async function pagarConTarjeta(opciones) {
+    await cargarCheckout(opciones);
     await p.getByRole('button', { name: 'Pagar' }).click();
     await p.waitForURL(/dev\/pago-simulado\.html/);
   }
@@ -151,6 +161,30 @@ export function createClient() {
     check('Gracias: "¡Pago aprobado! Pedido #N"', (await texto()).includes(`¡Pago aprobado! Pedido #${numeroDeUrl()}`));
     check('Base: pedido pagado', pedidoDe(numeroDeUrl()).estado === 'pagado');
     check('Carrito vacío tras el pago aprobado', (await carritoLargo()) === 0);
+    check('Gracias: dice que DEM lo contacta (no promete avisos automáticos)', (await texto()).includes('Desde DEM te vamos a contactar por WhatsApp o por email'));
+
+    seccion('Mismo pago con el pedido ya en fabricación');
+    const pagado = pedidoDe(numeroDeUrl());
+    pagado.estado = 'en_fabricacion'; pagado.version++; // el panel lo avanzó
+    const emailsAntes = emails.length;
+    const st = await avisoDirecto({ eventoId: 'reenvio-1', pagoRef: pagado.pago_ref, resultado: 'aprobado', monto: pagado.total });
+    check('Otro aviso del mismo pago: 200, sin alerta de pago duplicado ni emails', st === 200 && pagado.alerta === null
+      && pagado.estado === 'en_fabricacion' && emails.length === emailsAntes, `${st} ${pagado.alerta}`);
+
+    seccion('Pagado a mano antes del aviso');
+    await pagarConTarjeta();
+    const aMano = db.pedidos.at(-1);
+    aMano.estado = 'pagado'; aMano.version++; // el admin lo marcó pagado desde el panel
+    await p.getByRole('button', { name: 'Aprobar', exact: true }).click();
+    await p.waitForURL(/gracias\.html\?numero=/);
+    await esperarTexto('Pago aprobado');
+    check('Base: registra el pago sin alerta', aMano.alerta === null && aMano.resultado_pago === 'aprobado' && aMano.pago_ref_aprobado === aMano.pago_ref, String(aMano.alerta));
+    check('Email de pago aprobado al cliente', aMano.email_pagado_enviado === true
+      && emails.some((m) => m.para === 'ana@example.com' && m.asunto.includes(`Pedido #${aMano.numero}`)));
+
+    seccion('Producto publicado y no listado');
+    await pagarConTarjeta({ it: { modeloSlug: 'prueba-no-listada', opcionId: 'p1', telaId: 'gris', orientacion: null, cantidad: 1 } });
+    check('Se cobra con el enlace directo: monto mínimo + envío', new URL(p.url()).searchParams.get('monto') === '26000', p.url());
 
     seccion('Aprobar dos veces');
     await pagarConTarjeta();
@@ -210,6 +244,8 @@ export function createClient() {
     check('Gracias: CBU/alias y total', tr.includes('dem.sillones.mp') && tr.includes('$830.500'), tr);
     check('Carrito vacío al crear el pedido por transferencia', (await carritoLargo()) === 0);
     check('Email "pendiente de pago" enviado', emails.some((m) => /pendiente de pago/i.test(m.asunto)));
+    check('Gracias: dice que DEM lo contacta cuando llegue la transferencia', (await texto()).includes('desde DEM te contactamos por WhatsApp o por email'));
+    check('Aviso al comercio del pedido nuevo por transferencia', emails.some((m) => m.para === 'ventas@dem.test' && /Nuevo pedido por transferencia #\d+/.test(m.asunto)));
 
     seccion('Sin aviso del proveedor (cerrar sin elegir)');
     await pagarConTarjeta();
@@ -222,7 +258,7 @@ export function createClient() {
       await p.clock.runFor(3000);
       await p.waitForTimeout(50);
     }
-    check('Gracias: a los 60 s "Estamos confirmando tu pago. Te avisamos por email"', (await texto()).includes('Estamos confirmando tu pago. Te avisamos por email'));
+    check('Gracias: a los 60 s "Estamos confirmando tu pago. Cuando se apruebe, te llega la confirmación por email"', (await texto()).includes('Estamos confirmando tu pago. Cuando se apruebe, te llega la confirmación por email'));
     const consultas = llamadas.filter((l) => l.nombre === 'estado-pedido').length;
     await p.clock.runFor(10000); await p.waitForTimeout(100);
     check('Gracias: dejó de consultar', llamadas.filter((l) => l.nombre === 'estado-pedido').length === consultas, String(consultas));

@@ -1,6 +1,10 @@
 // Filtros y orden del catálogo. Módulo puro (sin DOM).
 import { precioDesde } from './precio.mjs';
 
+// Modelos que se listan en el catálogo y el inicio: con alguna combinación a la venta y sin `noListado`.
+// Un modelo publicado y no listado se compra igual por el enlace directo a su ficha (p. ej. la prueba real controlada).
+export const modelosListados = (modelos) => modelos.filter((m) => !m.noListado && precioDesde(m) != null);
+
 export const ORDENES = ['destacados', 'precio_asc', 'precio_desc', 'novedades'];
 
 export function filtrarModelos(modelos, { tipo, cuerpos, material, precioMin, precioMax } = {}) {

@@ -1,7 +1,7 @@
 // Página de catálogo: grilla con filtros y orden reflejados en la URL.
 import { montarLayout } from './layout.mjs';
-import { precioDesde, precioCombinacion, precioTransferencia, textoCuotas, porcentajeDescuento, formatoPesos } from '../lib/precio.mjs';
-import { filtrarModelos, ordenarModelos, leerFiltros, filtrosAQuery, valoresDisponibles } from '../lib/catalogo-filtros.mjs';
+import { precioDesde, precioAnteriorDesde, precioTransferencia, textoCuotas, porcentajeDescuento, formatoPesos } from '../lib/precio.mjs';
+import { filtrarModelos, ordenarModelos, leerFiltros, filtrosAQuery, valoresDisponibles, modelosListados } from '../lib/catalogo-filtros.mjs';
 
 const ETIQUETA_TIPO = { sofa: 'Sofás', sillon: 'Sillones', esquinero: 'Esquineros', puff: 'Puffs' };
 const etiquetaTipo = (t) => ETIQUETA_TIPO[t] ?? (t.charAt(0).toUpperCase() + t.slice(1));
@@ -10,19 +10,6 @@ function portada(modelo, datos) {
   const fotos = modelo.fotos ?? [];
   const f = fotos.find((x) => x.esPortada) ?? fotos[0];
   return f ? datos.urlFoto(f.path) : null;
-}
-
-// Precio anterior de la combinación que da el precio "desde".
-function precioAnteriorDesde(modelo, desde) {
-  for (const o of modelo.opciones) {
-    for (const t of modelo.telas) {
-      try {
-        const c = precioCombinacion(modelo, { opcionId: o.id, telaId: t.id });
-        if (c.precio === desde && c.precioAnterior) return c.precioAnterior;
-      } catch { /* no disponible */ }
-    }
-  }
-  return null;
 }
 
 function el(tag, clase, texto) {
@@ -75,7 +62,7 @@ function llenarSelect(select, valores, etiqueta = String) {
 
 export async function iniciar() {
   const { datos, config } = await montarLayout({ titulo: 'Productos' });
-  const todos = (await datos.listarModelos()).filter((m) => precioDesde(m) != null);
+  const todos = modelosListados(await datos.listarModelos());
 
   const form = document.getElementById('filtros-panel');
   const orden = document.getElementById('orden');

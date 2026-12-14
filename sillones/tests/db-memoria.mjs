@@ -48,11 +48,12 @@ export function crearDbMemoria({ modelos, zonas, config }) {
       return true;
     },
     async borrarArrepentimiento(codigo) { db.arrepentimientos = db.arrepentimientos.filter((a) => a.codigo !== codigo); },
-    async arrepentirPedido(id, version) {
+    async arrepentirPedido(id, version, estadoPrevio) {
       if (db.alArrepentir) { const f = db.alArrepentir; db.alArrepentir = null; await f(); }
       const p = pedidos.find((x) => x.id === id && x.version === version && !['cancelado', 'arrepentido'].includes(x.estado));
       if (!p) return 0;
-      p.estado = 'arrepentido'; p.version++;
+      Object.assign(p, { estado: 'arrepentido', estado_antes_arrepentimiento: estadoPrevio, arrepentimiento_revertido_en: null, arrepentimiento_revertido_por: null });
+      p.version++;
       return 1;
     },
   };

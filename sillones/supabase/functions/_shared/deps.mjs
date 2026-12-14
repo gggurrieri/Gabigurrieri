@@ -2,7 +2,7 @@
 // el entorno de Supabase. NO es copia de lib/: solo existe para el servidor (Deno).
 // Variables: ENTORNO, PAGOS_MODO, SIMULADO_SECRETO, SIMULADO_URL_PANTALLA (opcional), SITIO_URL,
 // EMAIL_COMERCIO (opcional); SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY las pone Supabase.
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.45';
 import { crearDbPedidos } from './db-pedidos.mjs';
 import { crearEnviarEmail } from './email.mjs';
 

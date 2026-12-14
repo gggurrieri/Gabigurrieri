@@ -84,12 +84,34 @@ test('crear-pago con transferencia: devuelve CBU/alias y total, y manda email pe
   assert.equal(p.pago_ref, null);
   assert.equal(p.total, 805500);
   assert.deepEqual(p.entrega, { tipo: 'retiro' });
-  assert.equal(deps.emails.length, 1);
+  assert.equal(deps.emails.length, 2);
   assert.equal(deps.emails[0].para, 'ana@example.com');
   assert.match(deps.emails[0].asunto, /pendiente de pago/i);
   assert.match(deps.emails[0].html, /dem\.sillones\.mp/);
   assert.match(deps.emails[0].html, /\$805\.500/);
+  // No promete un aviso automático que no existe: dice que DEM lo contacta y cómo.
+  assert.doesNotMatch(deps.emails[0].html, /te avisamos/i);
+  assert.match(deps.emails[0].html, /DEM te contacta.*WhatsApp o por email/);
+  // Aviso al comercio del pedido nuevo por transferencia (como los avisos de pago aprobado).
+  assert.equal(deps.emails[1].para, 'ventas@dem.test');
+  assert.match(deps.emails[1].asunto, new RegExp(`Nuevo pedido por transferencia #${p.numero}`));
+  assert.match(deps.emails[1].html, /\$805\.500/);
+  assert.match(deps.emails[1].html, /Ana Pérez/);
+  assert.match(deps.emails[1].html, /ana@example\.com/);
+  assert.match(deps.emails[1].html, /11 5555 6666/);
 });
+
+test('crear-pago con transferencia sin EMAIL_COMERCIO: solo el email al cliente y un aviso en consola', async () => {
+  const deps = crearDeps();
+  deps.env = { ...env, EMAIL_COMERCIO: undefined };
+  const avisos = []; const warn = console.warn; console.warn = (...a) => avisos.push(a.join(' '));
+  try {
+    assert.equal((await crear(deps, cuerpoPago({ medio: 'transferencia', totalVisto: 805500, entrega: { tipo: 'retiro' } }))).status, 200);
+  } finally { console.warn = warn; }
+  assert.deepEqual(deps.emails.map((m) => m.para), ['ana@example.com']);
+  assert.ok(avisos.some((a) => /EMAIL_COMERCIO/.test(a)));
+});
+
 
 test('crear-pago responde 409 precio_cambio y no crea nada', async () => {
   const deps = crearDeps();
@@ -97,6 +119,19 @@ test('crear-pago responde 409 precio_cambio y no crea nada', async () => {
   assert.equal(r.status, 409);
   assert.deepEqual(await r.json(), { error: 'precio_cambio', total: 920000 });
   assert.equal(deps.db.pedidos.length, 0);
+});
+
+test('crear-pago: un modelo publicado y no listado se compra (prueba real controlada); uno sin publicar no', async () => {
+  const noListado = { ...sofaRoma, noListado: true };
+  const deps = crearDeps({ modelos: [noListado] });
+  const r = await crear(deps, cuerpoPago());
+  assert.equal(r.status, 200);
+  assert.equal(deps.db.pedidos[0].total, 920000);
+  const deps2 = crearDeps({ modelos: [{ ...noListado, publicado: false }] });
+  const r2 = await crear(deps2, cuerpoPago());
+  assert.equal(r2.status, 400);
+  assert.deepEqual(await r2.json(), { error: 'producto_no_disponible' });
+  assert.equal(deps2.db.pedidos.length, 0);
 });
 
 test('crear-pago con datos de cliente inválidos: 400 datos_invalidos con campos', async () => {
@@ -194,6 +229,10 @@ test('webhook: aprobado pasa a pagado, guarda el evento y manda emails', async (
   const para = deps.emails.map((m) => m.para).sort();
   assert.deepEqual(para, ['ana@example.com', 'ventas@dem.test']);
   assert.ok(deps.emails.some((m) => /Pedido #\d+/.test(m.asunto)));
+  // El email al cliente no promete avisos de fabricación o envío que no existen.
+  const alCliente = deps.emails.find((m) => m.para === 'ana@example.com').html;
+  assert.doesNotMatch(alCliente, /te vamos a avisar|fabricaci[oó]n|cuando salga/i);
+  assert.match(alCliente, /DEM te vamos a contactar por WhatsApp o por email/);
 });
 
 test('webhook: el mismo evento dos veces se aplica una sola vez', async () => {
@@ -242,6 +281,149 @@ test('webhook: el mismo pago con otro monto sobre el pedido pagado deja alerta p
   await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
   await manejarWebhook(await aviso({ eventoId: 'e2', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 5 }), deps);
   assert.equal(pedido.alerta, 'pago_duplicado');
+});
+
+// ── I4: el mismo pago no es un "segundo pago" aunque el panel ya haya movido el pedido ──
+for (const estado of ['en_fabricacion', 'enviado', 'entregado']) {
+  test(`webhook: otro aviso del MISMO pago con el pedido ya en ${estado} es idempotente (sin pago_duplicado)`, async () => {
+    const deps = crearDeps();
+    const { pedido } = await pedidoConTarjeta(deps);
+    await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+    pedido.estado = estado; pedido.version++; // el panel avanzó el pedido
+    const version = pedido.version;
+    const r = await manejarWebhook(await aviso({ eventoId: 'e2', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+    assert.equal(r.status, 200);
+    assert.equal(pedido.estado, estado);
+    assert.equal(pedido.alerta, null);
+    assert.equal(pedido.version, version);
+    assert.equal(deps.emails.length, 2);
+  });
+}
+
+test('webhook: un pago de OTRA referencia con el pedido en fabricación sigue siendo pago_duplicado', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  pedido.estado = 'en_fabricacion'; pedido.version++;
+  pedido.pago_ref = 'sim_otro_pago';
+  await manejarWebhook(await aviso({ eventoId: 'e2', pagoRef: 'sim_otro_pago', resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(pedido.alerta, 'pago_duplicado');
+  assert.equal(pedido.estado, 'en_fabricacion');
+});
+
+test('webhook: pedido marcado pagado A MANO y después llega el aviso del pago → registra el pago, manda los emails, sin alerta', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  Object.assign(pedido, { estado: 'pagado', pago_manual_en: '2026-12-14T10:00:00Z', pago_manual_por: 'admin@dem.com' }); pedido.version++;
+  const r = await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(r.status, 200);
+  assert.equal(pedido.estado, 'pagado');
+  assert.equal(pedido.alerta, null);
+  assert.equal(pedido.resultado_pago, 'aprobado');
+  assert.equal(pedido.pago_ref_aprobado, pedido.pago_ref);
+  assert.equal(pedido.email_pagado_enviado, true);
+  assert.deepEqual(deps.emails.map((m) => m.para).sort(), ['ana@example.com', 'ventas@dem.test']);
+  // Otro aviso del mismo pago ya no cambia nada ni repite los emails.
+  const version = pedido.version;
+  await manejarWebhook(await aviso({ eventoId: 'e2', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(pedido.version, version);
+  assert.equal(pedido.alerta, null);
+  assert.equal(deps.emails.length, 2);
+});
+
+test('webhook: pagado a mano y ya en fabricación cuando llega el aviso → registra el pago sin alerta y sin mover el estado', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  pedido.estado = 'en_fabricacion'; pedido.version++;
+  await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(pedido.estado, 'en_fabricacion');
+  assert.equal(pedido.alerta, null);
+  assert.equal(pedido.pago_ref_aprobado, pedido.pago_ref);
+  assert.equal(deps.emails.length, 2);
+});
+
+test('webhook: pagado a mano y el aviso trae OTRO monto → pago_duplicado (hay que revisar el cobro)', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  pedido.estado = 'pagado'; pedido.version++;
+  await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 5 }), deps);
+  assert.equal(pedido.alerta, 'pago_duplicado');
+  assert.equal(pedido.pago_ref_aprobado, null);
+  assert.equal(deps.emails.length, 0);
+});
+
+// ── I5: un aprobado nunca se pierde si el proceso se corta después de guardar el evento ──
+test('webhook: evento guardado pero el pedido sigue pendiente (corte y borrado fallido) → el reintento lo aplica', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  const ev = { eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 };
+  // La base falla al actualizar y también al borrar el evento (el mismo corte).
+  const actualizar = deps.db.actualizarPagoCondicional, borrar = deps.db.borrarEvento;
+  deps.db.actualizarPagoCondicional = async () => { throw new Error('corte'); };
+  deps.db.borrarEvento = async () => { throw new Error('corte'); };
+  const errores = console.error; console.error = () => {};
+  try {
+    assert.equal((await manejarWebhook(await aviso(ev), deps)).status, 500);
+    assert.equal(deps.db.eventos.has('e1'), true); // quedó guardado
+    assert.equal(pedido.estado, 'pendiente_pago');
+    // Un reintento que vuelve a fallar responde 500 y NO borra el evento (no lo insertó este intento).
+    deps.db.borrarEvento = async () => { throw new Error('no debería borrar'); };
+    assert.equal((await manejarWebhook(await aviso(ev), deps)).status, 500);
+    assert.equal(deps.db.eventos.has('e1'), true);
+  } finally { console.error = errores; }
+  deps.db.actualizarPagoCondicional = actualizar; deps.db.borrarEvento = borrar;
+  assert.equal((await manejarWebhook(await aviso(ev), deps)).status, 200);
+  assert.equal(pedido.estado, 'pagado');
+  assert.equal(pedido.alerta, null);
+  assert.equal(pedido.pago_ref_aprobado, pedido.pago_ref);
+  assert.equal(deps.db.eventos.size, 1);
+  assert.deepEqual(deps.emails.map((m) => m.para).sort(), ['ana@example.com', 'ventas@dem.test']);
+  // Y sigue siendo idempotente.
+  const version = pedido.version;
+  await manejarWebhook(await aviso(ev), deps);
+  assert.equal(pedido.version, version);
+  assert.equal(deps.emails.length, 2);
+});
+
+test('webhook: evento guardado sin aplicar (el worker murió) → el reintento del mismo evento lo aplica', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  const ev = { eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 };
+  deps.db.eventos.set('e1', { pedidoId: pedido.id, payload: ev }); // insert hecho, nada más
+  assert.equal((await manejarWebhook(await aviso(ev), deps)).status, 200);
+  assert.equal(pedido.estado, 'pagado');
+  assert.equal(deps.emails.length, 2);
+});
+
+test('webhook: pagado a mano con el evento guardado pero sin registrar el pago → el reintento lo registra', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  pedido.estado = 'pagado'; pedido.version++;
+  const ev = { eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 };
+  deps.db.eventos.set('e1', { pedidoId: pedido.id, payload: ev });
+  assert.equal((await manejarWebhook(await aviso(ev), deps)).status, 200);
+  assert.equal(pedido.pago_ref_aprobado, pedido.pago_ref);
+  assert.equal(pedido.alerta, null);
+  assert.equal(deps.emails.length, 2);
+});
+
+test('webhook: repetir un evento ya aplicado que no paga (rechazo, monto distinto revisado) no toca el pedido', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  const rech = { eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'rechazado', monto: 920000 };
+  await manejarWebhook(await aviso(rech), deps);
+  let version = pedido.version;
+  await manejarWebhook(await aviso(rech), deps);
+  assert.equal(pedido.version, version);
+  const mal = { eventoId: 'e2', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 1 };
+  await manejarWebhook(await aviso(mal), deps);
+  assert.equal(pedido.alerta, 'monto_distinto');
+  Object.assign(pedido, { alerta_revisada_en: '2026-12-14T10:00:00Z', alerta_revisada_por: 'admin@dem.com' });
+  version = pedido.version;
+  assert.equal((await manejarWebhook(await aviso(mal), deps)).status, 200);
+  assert.equal(pedido.version, version);
+  assert.equal(pedido.alerta_revisada_en, '2026-12-14T10:00:00Z');
+  assert.equal(pedido.estado, 'pendiente_pago');
 });
 
 test('webhook: commit ambiguo (el update se guardó pero falló la respuesta) y reintento → pagado, sin alerta, emails una vez', async () => {

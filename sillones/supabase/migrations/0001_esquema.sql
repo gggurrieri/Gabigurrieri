@@ -14,6 +14,9 @@ create table public.modelos (
   plazo_dias int not null default 30 check (plazo_dias >= 0),
   destacado boolean not null default false,
   publicado boolean not null default false,
+  -- Publicado pero no listado: se compra por el enlace directo a la ficha, pero no aparece en el catálogo
+  -- ni en el inicio (p. ej. el producto de monto mínimo de la prueba real controlada del README).
+  no_listado boolean not null default false,
   a_medida boolean not null default false,
   tiene_orientacion boolean not null default false,
   creado_en timestamptz not null default now()
@@ -92,7 +95,7 @@ create table public.config (
 -- ───────── Pedidos y formularios (solo servidor / panel) ─────────
 create table public.pedidos (
   id uuid primary key default gen_random_uuid(),
-  numero serial,
+  numero serial unique,
   token_consulta text not null unique default replace(gen_random_uuid()::text, '-', ''),
   estado text not null default 'pendiente_pago'
     check (estado in ('pendiente_pago', 'pagado', 'en_fabricacion', 'enviado', 'entregado', 'cancelado', 'arrepentido')),
@@ -124,6 +127,13 @@ create table public.pedidos (
   -- Los emails de pago aprobado se mandan una sola vez (update condicional false → true).
   email_pagado_enviado boolean not null default false,
   entregado_en timestamptz,
+  -- Botón de arrepentimiento: estado que tenía el pedido al pasar a 'arrepentido' (lo guarda la función
+  -- arrepentimiento). El panel puede revertir un arrepentimiento cargado por error a ese estado; queda
+  -- anotado cuándo y quién.
+  estado_antes_arrepentimiento text
+    check (estado_antes_arrepentimiento in ('pendiente_pago', 'pagado', 'en_fabricacion', 'enviado', 'entregado')),
+  arrepentimiento_revertido_en timestamptz,
+  arrepentimiento_revertido_por text,
   creado_en timestamptz not null default now(),
   actualizado_en timestamptz not null default now()
 );
@@ -170,9 +180,13 @@ create table public.arrepentimientos (
   numero_pedido int,
   email text not null,
   motivo text not null default '' check (char_length(motivo) <= 500),
-  -- Siempre se acepta; si pasaron más de 10 días corridos desde la entrega (o la compra) se marca.
+  -- Siempre se acepta; si pasaron más de 10 días corridos desde la entrega (entregado_en) se marca.
+  -- Un pedido todavía no entregado siempre está en plazo.
   fuera_de_plazo boolean not null default false,
+  -- El panel la marca atendida (cuándo y quién).
   atendido boolean not null default false,
+  atendido_en timestamptz,
+  atendido_por text,
   creado_en timestamptz not null default now()
 );
 
@@ -294,14 +308,15 @@ declare
 begin
   if v_id is null then raise exception 'falta_id' using errcode = '22023'; end if;
 
-  insert into public.modelos (id, slug, nombre, tipo, material, descripcion, plazo_dias, destacado, publicado, a_medida, tiene_orientacion)
+  insert into public.modelos (id, slug, nombre, tipo, material, descripcion, plazo_dias, destacado, publicado, no_listado, a_medida, tiene_orientacion)
   select r.id, r.slug, r.nombre, r.tipo, coalesce(r.material, ''), coalesce(r.descripcion, ''), r.plazo_dias,
-         coalesce(r.destacado, false), coalesce(r.publicado, false), coalesce(r.a_medida, false), coalesce(r.tiene_orientacion, false)
+         coalesce(r.destacado, false), coalesce(r.publicado, false), coalesce(r.no_listado, false),
+         coalesce(r.a_medida, false), coalesce(r.tiene_orientacion, false)
   from jsonb_populate_record(null::public.modelos, p->'modelo') r
   on conflict (id) do update set
     slug = excluded.slug, nombre = excluded.nombre, tipo = excluded.tipo, material = excluded.material,
     descripcion = excluded.descripcion, plazo_dias = excluded.plazo_dias, destacado = excluded.destacado,
-    publicado = excluded.publicado, a_medida = excluded.a_medida, tiene_orientacion = excluded.tiene_orientacion;
+    publicado = excluded.publicado, no_listado = excluded.no_listado, a_medida = excluded.a_medida, tiene_orientacion = excluded.tiene_orientacion;
 
   insert into public.opciones_cuerpos (id, modelo_id, cuerpos, precio, precio_anterior, ancho, profundidad, alto, alto_asiento, chaise, activo, orden)
   select r.id, v_id, r.cuerpos, r.precio, r.precio_anterior, r.ancho, r.profundidad, r.alto, r.alto_asiento, r.chaise,

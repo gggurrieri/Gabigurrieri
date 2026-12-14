@@ -75,10 +75,14 @@ export function crearDbPedidos(db) {
     async borrarArrepentimiento(codigo) {
       comprobar(await db.from('arrepentimientos').delete().eq('codigo', codigo));
     },
-    // update estado = 'arrepentido' where id = ? and version = ? and estado not in (cancelado, arrepentido)
+    // update estado = 'arrepentido' (y el estado que tenía, para poder revertirlo desde el panel)
+    // where id = ? and version = ? and estado not in (cancelado, arrepentido)
     // → cantidad de filas actualizadas (0 si cambió en el medio o ya estaba cancelado).
-    async arrepentirPedido(id, version) {
-      const filas = comprobar(await db.from('pedidos').update({ estado: 'arrepentido' })
+    async arrepentirPedido(id, version, estadoPrevio) {
+      const filas = comprobar(await db.from('pedidos').update({
+        estado: 'arrepentido', estado_antes_arrepentimiento: estadoPrevio,
+        arrepentimiento_revertido_en: null, arrepentimiento_revertido_por: null,
+      })
         .eq('id', id).eq('version', version).not('estado', 'in', '("cancelado","arrepentido")').select('id'));
       return filas.length;
     },

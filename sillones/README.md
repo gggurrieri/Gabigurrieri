@@ -29,7 +29,7 @@ Con `supabaseUrl` vacío en `config.js` el sitio corre con los datos de `demo/ca
 
 1. **Sitio**: GitHub Pages, servido bajo `/sillones/`. Completar `config.js` con `supabaseUrl`, `supabaseAnonKey` (la clave pública) y `entorno: 'produccion'`. Las claves secretas nunca van en archivos del sitio.
 2. **Supabase**: crear el proyecto (en plan pago, ver Pendientes), aplicar `supabase/migrations/0001_esquema.sql` y desactivar los registros públicos de Auth. Crear el usuario del panel y registrarlo: `insert into public.admins (user_id) values ('<id del usuario en auth.users>');`.
-3. **Funciones**: correr `sillones/tools/copiar-compartido.sh` (copia `lib/` a `supabase/functions/_shared/`) y desplegar `crear-pago`, `webhook-pago`, `estado-pedido`, `arrepentimiento` y `consulta-a-medida`. `webhook-pago` se despliega **sin verificación de JWT** (`verify_jwt = false`): el proveedor no manda la clave de Supabase y la autenticidad la da la firma.
+3. **Funciones**: correr `sillones/tools/copiar-compartido.sh` (copia `lib/` a `supabase/functions/_shared/`) y desplegar `crear-pago`, `webhook-pago`, `estado-pedido`, `arrepentimiento` y `consulta-a-medida`. `webhook-pago` se despliega **sin verificación de JWT** (`verify_jwt = false`): el proveedor no manda la clave de Supabase y la autenticidad la da la firma. Ya está fijado en `supabase/config.toml` (`[functions.webhook-pago]`), que la CLI lee si se despliega desde `sillones/` (`cd sillones && supabase functions deploy webhook-pago`); si se despliega de otra forma, usar `--no-verify-jwt`.
 4. **Secretos de las funciones**: `ENTORNO` (`produccion`), `PAGOS_MODO` (`nave`), `SITIO_URL` (URL pública del sitio) y `EMAIL_COMERCIO` (opcional). `SIMULADO_SECRETO` y `SIMULADO_URL_PANTALLA` solo existen con `PAGOS_MODO=simulado`, que **nunca** funciona con `ENTORNO=produccion`. `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` los pone Supabase.
 5. **Verificar**: `node sillones/tools/verificar-publicacion.mjs` lista lo que falta con ✓/✗ y sale con 1 si algo falla. Usa `supabaseUrl` y `supabaseAnonKey` de `config.js`; se pueden reemplazar con `--supabase-url`, `--anon-key` y `--url-funciones <base>` (la base incluye `/functions/v1`). Las consultas a las funciones y a la base mandan `apikey` y `Authorization: Bearer <anon>`, igual que el sitio, así que `estado-pedido` puede quedar con la verificación de JWT por defecto. Controla:
    - `config.js` con URL, clave y `entorno: 'produccion'`;
@@ -59,6 +59,7 @@ Bloquean la salida a producción:
 - Dominio propio.
 - Límite de pedidos por IP o similar (rate limiting) en `crear-pago`, consulta a medida y arrepentimiento: hoy no existe.
 - Los pedidos pendientes nunca vencen: un pedido sin pagar queda pendiente para siempre.
+- Email al cliente cuando se confirma una transferencia (o un pago marcado a mano en el panel): hoy el panel corre en el navegador y no manda emails, así que la dueña contacta al cliente por WhatsApp o email (los textos de la tienda dicen eso, sin prometer avisos automáticos). Con el proveedor de email, sumar una función solo para administradores (p. ej. `notificar-estado`) que el panel llame al pasar a pagado, en fabricación o enviado.
 
 ## Checklist de salida
 
@@ -68,7 +69,7 @@ Para la dueña de la tienda, en este orden. Lo termina cuando `node sillones/too
 - [ ] El proyecto de Supabase de producción está en plan pago y las funciones están desplegadas.
 - [ ] En Nave están registradas las URLs de retorno y de aviso con el dominio final.
 - [ ] Cargué el catálogo completo en el panel.
-- [ ] Prueba real controlada: creé un producto oculto de monto mínimo y lo pagué con una tarjeta del equipo.
+- [ ] Prueba real controlada: creé en el panel un producto de monto mínimo, **publicado** y con la tilde "No listar en el catálogo ni en el inicio", y lo pagué con una tarjeta del equipo entrando por el link directo a su página (`producto.html?m=<slug>`). Un producto sin publicar no se puede comprar; uno no listado sí, pero no aparece en el catálogo ni en el inicio. Al terminar, lo despubliqué.
   - [ ] El pedido quedó `pagado`.
   - [ ] Llegaron los dos emails (cliente y comercio).
   - [ ] El aviso de Nave se registró una sola vez.

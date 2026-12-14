@@ -79,3 +79,18 @@ test('textoConfirmarPago: total siempre; advertencia solo con tarjeta', () => {
   assert.ok(!textoConfirmarPago({ numero: 9, medio: 'transferencia' }, '$1').includes('Nave'));
   assert.equal(AVISO_TARJETA, 'Los pagos con tarjeta se confirman solos cuando Nave avisa; marcalo a mano solo si verificaste el cobro.');
 });
+
+// I7: revertir un arrepentimiento cargado por error (vuelve al estado que tenía) y marcarlo atendido.
+import { puedeRevertirArrepentimiento, textoConfirmarRevertir } from '../js/admin/pedidos-logica.mjs';
+test('puedeRevertirArrepentimiento: solo un arrepentido que guardó un estado anterior en curso', () => {
+  for (const previo of ['pendiente_pago', 'pagado', 'en_fabricacion', 'enviado', 'entregado']) {
+    assert.equal(puedeRevertirArrepentimiento({ estado: 'arrepentido', estadoAntesArrepentimiento: previo }), true, previo);
+  }
+  assert.equal(puedeRevertirArrepentimiento({ estado: 'arrepentido', estadoAntesArrepentimiento: null }), false);
+  assert.equal(puedeRevertirArrepentimiento({ estado: 'arrepentido', estadoAntesArrepentimiento: 'cancelado' }), false);
+  assert.equal(puedeRevertirArrepentimiento({ estado: 'pagado', estadoAntesArrepentimiento: 'pagado' }), false);
+});
+test('textoConfirmarRevertir: dice a qué estado vuelve y que queda anotado', () => {
+  const t = textoConfirmarRevertir({ numero: 9, estadoAntesArrepentimiento: 'entregado', arrepentimiento: { codigo: 'ARR-ABC123' } });
+  assert.match(t, /#9/); assert.match(t, /Entregado/); assert.match(t, /ARR-ABC123/); assert.match(t, /queda anotado/);
+});

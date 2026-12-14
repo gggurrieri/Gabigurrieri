@@ -1,6 +1,7 @@
 // Página de Inicio: foto principal, promesa de valor, destacados y banda de confianza.
 import { montarLayout } from './layout.mjs';
-import { precioDesde, formatoPesos } from '../lib/precio.mjs';
+import { precioDesde, formatoPesos, textoCuotas } from '../lib/precio.mjs';
+import { modelosListados } from '../lib/catalogo-filtros.mjs';
 
 function portada(modelo, datos) {
   const fotos = modelo.fotos ?? [];
@@ -14,7 +15,7 @@ export async function iniciar() {
   document.getElementById('titulo-inicio').textContent = inicio.titulo ?? 'DEM — Hogar, deco y confort';
   document.getElementById('hero-bajada').textContent = inicio.bajada ?? '';
 
-  const modelos = (await datos.listarModelos()).filter((m) => m.destacado && precioDesde(m) != null);
+  const modelos = modelosListados(await datos.listarModelos()).filter((m) => m.destacado);
   const lista = document.getElementById('destacados');
   lista.replaceChildren();
   if (!modelos.length) {
@@ -26,7 +27,7 @@ export async function iniciar() {
     li.dataset.destacado = m.slug;
     const a = document.createElement('a');
     a.className = 'tarjeta';
-    a.href = `producto.html?slug=${encodeURIComponent(m.slug)}`;
+    a.href = `producto.html?m=${encodeURIComponent(m.slug)}`;
     const marco = document.createElement('div');
     marco.className = 'tarjeta__foto';
     const url = portada(m, datos);
@@ -51,11 +52,13 @@ export async function iniciar() {
     lista.append(li);
   }
 
+  // Las cuotas salen de la configuración, como en la ficha; con 0 (o sin dato) no se promete ninguna.
+  const cuotas = textoCuotas(config.cuotas_sin_interes ?? 0);
   const puntos = [
-    [`Hasta ${config.cuotas_sin_interes} cuotas sin interés`, 'Con tarjeta, al pagar'],
+    cuotas ? [cuotas, 'Con tarjeta, al pagar'] : null,
     ['Envío a domicilio', 'CABA, Gran Buenos Aires y Rosario'],
     ['Garantía de fabricación', 'Fabricamos a pedido, con respaldo'],
-  ];
+  ].filter(Boolean);
   const banda = document.getElementById('confianza');
   for (const [t, s] of puntos) {
     const li = document.createElement('li');
