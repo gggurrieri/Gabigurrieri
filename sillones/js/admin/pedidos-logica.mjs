@@ -1,0 +1,59 @@
+// Reglas puras de la pantalla de pedidos del panel: transiciones manuales, alertas en lenguaje simple,
+// orden y filtros. La máquina de pago automática (webhook) vive en lib/pedido.mjs y no se toca desde acá.
+
+export const ETIQUETAS_ESTADO = {
+  pendiente_pago: 'Pendiente de pago',
+  pagado: 'Pagado',
+  en_fabricacion: 'En fabricación',
+  enviado: 'Enviado',
+  entregado: 'Entregado',
+  cancelado: 'Cancelado',
+  arrepentido: 'Arrepentido',
+};
+
+const SECUENCIA = ['pendiente_pago', 'pagado', 'en_fabricacion', 'enviado', 'entregado'];
+
+export const AVISO_DEVOLUCION = 'Devolver el dinero desde el panel de Nave o por transferencia';
+
+// Siguiente paso de la secuencia, o null si el pedido ya terminó (entregado, cancelado, arrepentido).
+export function proximoEstado(estado) {
+  const i = SECUENCIA.indexOf(estado);
+  return i >= 0 && i < SECUENCIA.length - 1 ? SECUENCIA[i + 1] : null;
+}
+// Se puede cancelar mientras el pedido está en curso (todavía no entregado).
+export const puedeCancelar = (estado) => SECUENCIA.indexOf(estado) >= 0 && estado !== 'entregado';
+
+export function transicionesPermitidas(estado) {
+  const sig = proximoEstado(estado);
+  return [sig, puedeCancelar(estado) ? 'cancelado' : null].filter(Boolean);
+}
+export const esTransicionValida = (de, a) => transicionesPermitidas(de).includes(a);
+
+const TEXTOS_ALERTA = {
+  monto_distinto: 'El monto que informó el pago no coincide con el total del pedido. Revisá el cobro antes de fabricar.',
+  pago_en_pedido_cancelado: 'Llegó un pago de un pedido que ya estaba cancelado o con arrepentimiento. Hay que devolverle el dinero al cliente.',
+  pago_duplicado: 'Llegó un segundo pago de este pedido, que ya estaba pagado. Hay que devolver el dinero de uno de los dos.',
+  pago_no_iniciado: 'No se pudo iniciar el cobro y el pedido se canceló solo. No hace falta hacer nada.',
+};
+export function textoAlerta(codigo) {
+  if (!codigo) return '';
+  return TEXTOS_ALERTA[codigo] ?? `Aviso del sistema: ${codigo}. Revisá este pedido.`;
+}
+
+// Con alerta primero; dentro de cada grupo, el más nuevo arriba.
+export function ordenarPedidos(pedidos) {
+  return pedidos.slice().sort((a, b) =>
+    (b.alerta ? 1 : 0) - (a.alerta ? 1 : 0) || String(b.creadoEn).localeCompare(String(a.creadoEn)) || b.numero - a.numero);
+}
+
+const sinTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+// `estado` ('todos' o vacío = sin filtro); `q` busca en número, nombre y email.
+export function filtrarPedidos(pedidos, { estado = 'todos', q = '' } = {}) {
+  const t = sinTildes(q.trim()).replace(/^#/, '');
+  return pedidos.filter((p) => {
+    if (estado && estado !== 'todos' && p.estado !== estado) return false;
+    if (!t) return true;
+    return String(p.numero).includes(t) || sinTildes(p.cliente?.nombre).includes(t) || sinTildes(p.cliente?.email).includes(t);
+  });
+}

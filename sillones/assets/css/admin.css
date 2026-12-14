@@ -82,3 +82,17 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--tinta); }
 .foto__datos { padding: 10px; display: grid; gap: 8px; }
 .foto__titulo { margin: 0; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .foto__botones { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Pedidos, consultas, envíos y contenido */
+.filtros { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; margin-bottom: 16px; } .filtros .buscador { margin-bottom: 0; flex: 1 1 260px; } .filtros label:not(.buscador) { min-width: 200px; }
+.fila--alerta { background: #fdf3f2; box-shadow: inset 4px 0 0 var(--mal); }
+.marca-alerta { color: var(--mal); font-size: .9rem; margin-top: 6px; max-width: 520px; }
+.aviso.marca-alerta { font-size: 1rem; max-width: none; }
+.estado--nueva { background: var(--tinta); color: var(--papel); }
+.datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; margin: 0; }
+.dato { display: grid; gap: 2px; } .dato dt { font-size: .85rem; color: var(--gris); } .dato dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.dato--total dd { font-size: 1.25rem; }
+.barra-acciones--fija { position: static; padding: 0; margin: 12px 0 0; }
+.texto-largo { white-space: pre-wrap; background: var(--fondo); padding: 12px; margin: 16px 0 0; border: 1px solid var(--linea); }
+.consulta__foto { max-width: 360px; width: 100%; margin-top: 12px; border: 1px solid var(--linea); }
+.pregunta { border: 1px solid var(--linea); padding: 12px; display: grid; gap: 10px; margin-bottom: 12px; background: var(--fondo); }

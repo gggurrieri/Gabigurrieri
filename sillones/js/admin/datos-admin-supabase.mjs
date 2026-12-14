@@ -3,6 +3,11 @@
 // Misma interfaz que datos-admin-demo.mjs.
 import { modeloDesdeFila, fotoDesdeFila, SELECT_MODELO } from '../../lib/filas.mjs';
 import { validarModelo, validarParaPublicar } from '../../lib/modelos-admin.mjs';
+import { zonaDesdeFila, configDesdeFilas } from '../../lib/filas.mjs';
+import { esTransicionValida } from './pedidos-logica.mjs';
+import { ESTADOS_CONSULTA } from './consultas-logica.mjs';
+import { validarZonas } from './envios-logica.mjs';
+import { validarContenido } from './contenido-logica.mjs';
 
 function comprobar({ data, error }) {
   if (error) {
@@ -37,6 +42,27 @@ export function payloadGuardarModelo(m) {
   };
 }
 
+// Filas de pedidos / arrepentimientos / consultas (snake_case) → objetos del panel (camelCase).
+export function pedidoDesdeFila(f, arrepentimiento = null) {
+  return {
+    id: f.id, numero: f.numero, estado: f.estado, medio: f.medio, cliente: f.cliente ?? {}, entrega: f.entrega ?? {},
+    items: f.items ?? [], subtotal: f.subtotal, envio: f.envio, descuento: f.descuento, total: f.total,
+    pagoRef: f.pago_ref ?? null, alerta: f.alerta ?? null, resultadoPago: f.resultado_pago ?? null,
+    entregadoEn: f.entregado_en ?? null, creadoEn: f.creado_en, arrepentimiento,
+  };
+}
+export const arrepentimientoDesdeFila = (a) => ({
+  codigo: a.codigo, fueraDePlazo: !!a.fuera_de_plazo, motivo: a.motivo ?? '', atendido: !!a.atendido, creadoEn: a.creado_en,
+});
+export function consultaDesdeFila(f) {
+  return {
+    id: f.id, modeloId: f.modelo_id ?? null, modeloNombre: f.modelos?.nombre ?? null, nombre: f.nombre, telefono: f.telefono,
+    email: f.email ?? null, tela: f.tela ?? null, cp: f.cp ?? null, mensaje: f.mensaje ?? '', medidas: f.medidas ?? null,
+    fotoPath: f.foto_path ?? null, estado: f.estado, creadoEn: f.creado_en,
+  };
+}
+const filaZona = (z) => ({ id: z.id, nombre: z.nombre.trim(), cp_desde: z.cpDesde, cp_hasta: z.cpHasta, costo: z.costo, plazo_dias: z.plazoDias });
+
 export function crearDatosAdminSupabase(cliente) {
   async function esAdmin() {
     const { data, error } = await cliente.rpc('es_admin');
@@ -45,6 +71,12 @@ export function crearDatosAdminSupabase(cliente) {
   async function leer(id) {
     const fila = comprobar(await cliente.from('modelos').select(SELECT_MODELO).eq('id', id).maybeSingle());
     return fila ? modeloDesdeFila(fila) : null;
+  }
+  async function pedidoPorId(id) {
+    const fila = comprobar(await cliente.from('pedidos').select('*').eq('id', id).maybeSingle());
+    if (!fila) return null;
+    const arr = comprobar(await cliente.from('arrepentimientos').select('*').eq('pedido_id', id));
+    return pedidoDesdeFila(fila, arr?.[0] ? arrepentimientoDesdeFila(arr[0]) : null);
   }
   return {
     modo: 'supabase',
@@ -130,6 +162,76 @@ export function crearDatosAdminSupabase(cliente) {
       }
       const filas = comprobar(await cliente.from('modelos').update({ publicado: !!valor }).eq('id', id).select('id'));
       if (!filas?.length) throw new Error('sin_permiso');
+    },
+    // ───── Pedidos ─────
+    async listarPedidos() {
+      const filas = comprobar(await cliente.from('pedidos').select('*').order('creado_en', { ascending: false }));
+      if (!filas.length) return [];
+      const arr = comprobar(await cliente.from('arrepentimientos').select('*').in('pedido_id', filas.map((f) => f.id)));
+      const porPedido = new Map((arr ?? []).map((a) => [a.pedido_id, arrepentimientoDesdeFila(a)]));
+      return filas.map((f) => pedidoDesdeFila(f, porPedido.get(f.id) ?? null));
+    },
+    obtenerPedido: (id) => pedidoPorId(id),
+    // `cambios`: { estado } (solo el paso siguiente o cancelado) y/o { alerta: null }. El update lleva la
+    // condición `estado = <el que leímos>`: si el webhook de pago movió el pedido en el medio, no pisa nada.
+    async actualizarPedido(id, cambios) {
+      if ('alerta' in cambios && cambios.alerta !== null) throw new Error('datos_invalidos');
+      const actual = comprobar(await cliente.from('pedidos').select('id, estado').eq('id', id).maybeSingle());
+      if (!actual) throw new Error('no_encontrado');
+      const campos = {};
+      if (cambios.estado !== undefined) {
+        if (!esTransicionValida(actual.estado, cambios.estado)) throw new Error('transicion_invalida');
+        campos.estado = cambios.estado;
+        if (cambios.estado === 'entregado') campos.entregado_en = new Date().toISOString();
+      }
+      if ('alerta' in cambios) campos.alerta = null;
+      const filas = comprobar(await cliente.from('pedidos').update(campos).eq('id', id).eq('estado', actual.estado).select('id'));
+      if (!filas?.length) throw new Error('pedido_modificado');
+      return pedidoPorId(id);
+    },
+    // ───── Consultas ─────
+    async listarConsultas() {
+      const filas = comprobar(await cliente.from('consultas').select('*, modelos(nombre)').order('creado_en', { ascending: false }));
+      return filas.map(consultaDesdeFila);
+    },
+    async actualizarConsulta(id, { estado }) {
+      if (!(estado in ESTADOS_CONSULTA)) throw new Error('datos_invalidos');
+      const filas = comprobar(await cliente.from('consultas').update({ estado }).eq('id', id).select('*, modelos(nombre)'));
+      if (!filas?.length) throw new Error('sin_permiso');
+      return consultaDesdeFila(filas[0]);
+    },
+    // El bucket `consultas` es privado: la foto se ve con un enlace firmado que vence en una hora.
+    async urlFotoConsulta(path) {
+      if (!path) return null;
+      const { data, error } = await cliente.storage.from('consultas').createSignedUrl(path, 3600);
+      if (error) throw new Error(error.message || 'error_supabase');
+      return data?.signedUrl ?? null;
+    },
+    // ───── Envíos y contenido ─────
+    async listarZonas() {
+      return comprobar(await cliente.from('zonas_envio').select('*').order('cp_desde')).map(zonaDesdeFila);
+    },
+    // Primero se guardan las zonas (upsert) y después se borran las que ya no están: si algo falla a la
+    // mitad quedan zonas de más, nunca de menos. La base no impide solapamientos: lo valida validarZonas.
+    async guardarZonas(zonas) {
+      const errores = validarZonas(zonas);
+      if (errores.length) throw Object.assign(new Error('zonas_invalidas'), { errores });
+      const previas = comprobar(await cliente.from('zonas_envio').select('id'));
+      const filas = zonas.map((z) => filaZona({ ...z, id: z.id ?? nuevoId() }));
+      if (filas.length) comprobar(await cliente.from('zonas_envio').upsert(filas, { onConflict: 'id' }).select('id'));
+      const quedan = new Set(filas.map((f) => f.id));
+      const sobran = (previas ?? []).map((p) => p.id).filter((i) => !quedan.has(i));
+      if (sobran.length) comprobar(await cliente.from('zonas_envio').delete().in('id', sobran).select('id'));
+      return this.listarZonas();
+    },
+    async obtenerConfig() {
+      return configDesdeFilas(comprobar(await cliente.from('config').select('clave, valor')));
+    },
+    async guardarConfig(parcial) {
+      if (validarContenido(parcial).length) throw new Error('datos_invalidos');
+      const filas = Object.entries(parcial).map(([clave, valor]) => ({ clave, valor }));
+      if (filas.length) comprobar(await cliente.from('config').upsert(filas, { onConflict: 'clave' }).select('clave'));
+      return this.obtenerConfig();
     },
   };
 }

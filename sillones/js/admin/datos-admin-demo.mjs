@@ -1,6 +1,10 @@
 // Datos del panel en modo demostración: todo queda en localStorage['dem-admin-v1'].
 // Misma interfaz que datos-admin-supabase.mjs. Sin login.
 import { validarModelo, validarParaPublicar } from '../../lib/modelos-admin.mjs';
+import { esTransicionValida } from './pedidos-logica.mjs';
+import { ESTADOS_CONSULTA } from './consultas-logica.mjs';
+import { validarZonas } from './envios-logica.mjs';
+import { validarContenido } from './contenido-logica.mjs';
 
 const CLAVE = 'dem-admin-v1';
 const copiar = (x) => structuredClone(x);
@@ -15,12 +19,17 @@ async function aDataUrl(blob) {
 }
 
 export function crearDatosAdminDemo(json, { storage = globalThis.localStorage, baseFotos = new URL('../../demo/fotos/', import.meta.url).href } = {}) {
+  // Lo que no se editó se siembra del JSON (demo/catalogo.json y demo/pedidos.json); se escribe solo al editar.
+  const sembrar = (estado) => ({
+    zonas: copiar(json.zonas ?? []), config: copiar(json.config ?? {}),
+    pedidos: copiar(json.pedidos ?? []), consultas: copiar(json.consultas ?? []), ...estado,
+  });
   function leer() {
     try {
       const guardado = JSON.parse(storage.getItem(CLAVE));
-      if (guardado && Array.isArray(guardado.modelos)) return guardado;
+      if (guardado && Array.isArray(guardado.modelos)) return sembrar(guardado);
     } catch { /* se siembra de nuevo */ }
-    return { modelos: copiar(json.modelos) };
+    return sembrar({ modelos: copiar(json.modelos) });
   }
   const escribir = (estado) => {
     try { storage.setItem(CLAVE, JSON.stringify(estado)); }
@@ -100,6 +109,58 @@ export function crearDatosAdminDemo(json, { storage = globalThis.localStorage, b
       if (valor && validarParaPublicar(m).length) throw new Error('no_publicable');
       m.publicado = !!valor;
       escribir(estado);
+    },
+    // ───── Pedidos ─────
+    async listarPedidos() { return copiar(leer().pedidos); },
+    async obtenerPedido(id) {
+      const p = leer().pedidos.find((x) => x.id === id);
+      return p ? copiar(p) : null;
+    },
+    // `cambios`: { estado } (solo siguiente paso o cancelado) y/o { alerta: null } (marcarla como revisada).
+    async actualizarPedido(id, cambios) {
+      const estado = leer();
+      const p = estado.pedidos.find((x) => x.id === id);
+      if (!p) throw new Error('no_encontrado');
+      if ('alerta' in cambios && cambios.alerta !== null) throw new Error('datos_invalidos');
+      if (cambios.estado !== undefined) {
+        if (!esTransicionValida(p.estado, cambios.estado)) throw new Error('transicion_invalida');
+        p.estado = cambios.estado;
+        if (cambios.estado === 'entregado') p.entregadoEn = new Date().toISOString();
+      }
+      if ('alerta' in cambios) p.alerta = null;
+      escribir(estado);
+      return copiar(p);
+    },
+    // ───── Consultas ─────
+    async listarConsultas() { return copiar(leer().consultas); },
+    async actualizarConsulta(id, { estado: nuevo }) {
+      if (!(nuevo in ESTADOS_CONSULTA)) throw new Error('datos_invalidos');
+      const estado = leer();
+      const c = estado.consultas.find((x) => x.id === id);
+      if (!c) throw new Error('no_encontrado');
+      c.estado = nuevo;
+      escribir(estado);
+      return copiar(c);
+    },
+    async urlFotoConsulta() { return null; },     // en demo la foto de la consulta no se guarda
+    // ───── Envíos y contenido ─────
+    async listarZonas() { return copiar(leer().zonas.slice().sort((a, b) => a.cpDesde - b.cpDesde)); },
+    async guardarZonas(zonas) {
+      const errores = validarZonas(zonas);
+      if (errores.length) throw Object.assign(new Error('zonas_invalidas'), { errores });
+      const estado = leer();
+      estado.zonas = zonas.map((z) => ({ ...copiar(z), nombre: z.nombre.trim(), id: z.id ?? nuevoId() }))
+        .sort((a, b) => a.cpDesde - b.cpDesde);
+      escribir(estado);
+      return copiar(estado.zonas);
+    },
+    async obtenerConfig() { return copiar(leer().config); },
+    async guardarConfig(parcial) {
+      if (validarContenido(parcial).length) throw new Error('datos_invalidos');
+      const estado = leer();
+      estado.config = { ...estado.config, ...copiar(parcial) };
+      escribir(estado);
+      return copiar(estado.config);
     },
   };
 }

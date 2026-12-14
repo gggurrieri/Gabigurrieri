@@ -18,6 +18,10 @@ export function crearDatosDemo(json, {
     } catch { /* se ignora: se usa el JSON */ }
     return json.modelos;
   }
+  // Config, zonas y contenido que editó el panel (si no hay, vale el JSON).
+  const guardado = () => {
+    try { return JSON.parse(storage?.getItem('dem-admin-v1') ?? 'null') ?? {}; } catch { return {}; }
+  };
   const publicados = () => modelos().filter((m) => m.publicado);
   return {
     async listarModelos() {
@@ -28,10 +32,12 @@ export function crearDatosDemo(json, {
       return m ? copiar(m) : null;
     },
     async obtenerConfig() {
-      return copiar(json.config);
+      const g = guardado().config;
+      return copiar(g && typeof g === 'object' ? { ...json.config, ...g } : json.config);
     },
     async listarZonas() {
-      return copiar(json.zonas);
+      const g = guardado().zonas;
+      return copiar(Array.isArray(g) ? g : json.zonas);
     },
     // Demo: la consulta queda en localStorage['dem-consultas'] (la foto no se guarda).
     async enviarConsulta(consulta) {

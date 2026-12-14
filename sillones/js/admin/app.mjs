@@ -3,6 +3,10 @@ import { obtenerDatosAdmin } from './datos-admin.mjs';
 import { h, vaciar } from './dom.mjs';
 import { pantallaLista, pantallaEditor } from './productos.mjs';
 import { pantallaFotos } from './fotos.mjs';
+import { pantallaPedidos, pantallaPedido } from './pedidos.mjs';
+import { pantallaConsultas, pantallaConsulta } from './consultas.mjs';
+import { pantallaEnvios } from './envios.mjs';
+import { pantallaContenido } from './contenido.mjs';
 import { textoError } from './mensajes.mjs';
 
 export { textoError };
@@ -30,7 +34,9 @@ function cabecera(sesion) {
   return h('header', { class: 'barra' },
     h('div', { class: 'barra__fila' },
       h('strong', { class: 'barra__marca' }, 'DEM · Panel'),
-      h('nav', { 'aria-label': 'Secciones' }, h('a', { href: '#productos' }, 'Productos')),
+      h('nav', { 'aria-label': 'Secciones' },
+        [['productos', 'Productos'], ['pedidos', 'Pedidos'], ['consultas', 'Consultas'], ['envios', 'Envíos'], ['contenido', 'Contenido']]
+          .map(([r, t]) => h('a', { href: `#${r}` }, t))),
       h('span', { class: 'barra__usuario' }, datos.modo === 'demo' ? '' : sesion.email),
       datos.modo === 'demo' ? null : h('button', { type: 'button', class: 'btn btn--chico', onclick: salir }, 'Salir')));
 }
@@ -84,7 +90,15 @@ async function mostrarRuta() {
   // Contexto de esta pantalla: si ya hay otra más nueva, sus acciones sobre la guardia no cuentan.
   const ctxPantalla = { ...ctx, datos, raiz: contenido, ponerGuardia: (fn) => { if (token === rutaActual) ctx.guardia = fn; } };
   try {
-    if (mf) await pantallaFotos(ctxPantalla, decodeURIComponent(mf[1]));
+    const mp = ruta.match(/^pedido\/([^/]+)$/);
+    const mc = ruta.match(/^consulta\/([^/]+)$/);
+    if (mp) await pantallaPedido(ctxPantalla, decodeURIComponent(mp[1]));
+    else if (mc) await pantallaConsulta(ctxPantalla, decodeURIComponent(mc[1]));
+    else if (ruta === 'pedidos') await pantallaPedidos(ctxPantalla);
+    else if (ruta === 'consultas') await pantallaConsultas(ctxPantalla);
+    else if (ruta === 'envios') await pantallaEnvios(ctxPantalla);
+    else if (ruta === 'contenido') await pantallaContenido(ctxPantalla);
+    else if (mf) await pantallaFotos(ctxPantalla, decodeURIComponent(mf[1]));
     else if (m) await pantallaEditor(ctxPantalla, decodeURIComponent(m[1]));
     else await pantallaLista(ctxPantalla);
   } catch (err) {

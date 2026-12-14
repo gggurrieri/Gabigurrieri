@@ -174,3 +174,169 @@ test('subirFoto con JPEG usa extensión .jpg y content-type image/jpeg', async (
   assert.match(up[2], /\.jpg$/);
   assert.equal(up[3], 'image/jpeg');
 });
+
+// ───────── Pedidos, consultas, envíos y contenido (Task 15) ─────────
+// Cliente falso encadenable: registra cada operación y responde con `responder(tabla, ops)`.
+function clienteTabla(responder, { storage } = {}) {
+  const log = [];
+  return {
+    log,
+    storage,
+    from(tabla) {
+      const ops = [];
+      const q = new Proxy({}, {
+        get(_, nombre) {
+          if (nombre === 'then') return (res, rej) => { log.push({ tabla, ops }); return Promise.resolve(responder(tabla, ops)).then(res, rej); };
+          return (...args) => { ops.push([nombre, ...args]); return q; };
+        },
+      });
+      return q;
+    },
+  };
+}
+const op = (ops, n) => ops.find((o) => o[0] === n);
+const ok = (data) => ({ data, error: null });
+
+const filaPedido = (extra = {}) => ({
+  id: 'p1', numero: 7, estado: 'pagado', medio: 'tarjeta', cliente: { nombre: 'Ana' }, entrega: { tipo: 'retiro' }, items: [],
+  subtotal: 100, envio: 0, descuento: 0, total: 100, pago_ref: 'x', alerta: 'monto_distinto', resultado_pago: 'aprobado',
+  entregado_en: null, creado_en: '2026-12-10T10:00:00Z', ...extra,
+});
+
+test('listarPedidos: mapea filas a camelCase y adjunta el código de arrepentimiento', async () => {
+  const c = clienteTabla((tabla) => (tabla === 'pedidos'
+    ? ok([filaPedido(), filaPedido({ id: 'p2', numero: 8, estado: 'arrepentido', alerta: null })])
+    : ok([{ pedido_id: 'p2', codigo: 'ARR-ABC123', fuera_de_plazo: true, motivo: 'm', atendido: false, creado_en: '2026-12-11T00:00:00Z' }])));
+  const l = await crearDatosAdminSupabase(c).listarPedidos();
+  assert.equal(l[0].pagoRef, 'x');
+  assert.equal(l[0].resultadoPago, 'aprobado');
+  assert.equal(l[0].creadoEn, '2026-12-10T10:00:00Z');
+  assert.equal(l[0].arrepentimiento, null);
+  assert.equal(l[1].arrepentimiento.codigo, 'ARR-ABC123');
+  assert.equal(l[1].arrepentimiento.fueraDePlazo, true);
+  assert.deepEqual(op(c.log[1].ops, 'in'), ['in', 'pedido_id', ['p1', 'p2']]);
+});
+test('obtenerPedido: null si no existe', async () => {
+  const c = clienteTabla(() => ok(null));
+  assert.equal(await crearDatosAdminSupabase(c).obtenerPedido('zz'), null);
+});
+
+function clientePedido({ estado = 'pagado', filasActualizadas = [{ id: 'p1' }] } = {}) {
+  return clienteTabla((tabla, ops) => {
+    if (tabla !== 'pedidos') return ok([]);
+    if (op(ops, 'update')) return ok(filasActualizadas);
+    return ok(filaPedido({ estado }));
+  });
+}
+test('actualizarPedido: cambia el estado con la condición del estado anterior', async () => {
+  const c = clientePedido({ estado: 'pagado' });
+  await crearDatosAdminSupabase(c).actualizarPedido('p1', { estado: 'en_fabricacion' });
+  const upd = c.log.find((x) => op(x.ops, 'update')).ops;
+  assert.deepEqual(op(upd, 'update')[1], { estado: 'en_fabricacion' });
+  assert.ok(upd.some((o) => o[0] === 'eq' && o[1] === 'estado' && o[2] === 'pagado'), 'solo si sigue en el estado que leímos');
+  assert.ok(upd.some((o) => o[0] === 'eq' && o[1] === 'id' && o[2] === 'p1'));
+});
+test('actualizarPedido: entregado guarda entregado_en', async () => {
+  const c = clientePedido({ estado: 'enviado' });
+  await crearDatosAdminSupabase(c).actualizarPedido('p1', { estado: 'entregado' });
+  const campos = op(c.log.find((x) => op(x.ops, 'update')).ops, 'update')[1];
+  assert.equal(campos.estado, 'entregado');
+  assert.match(campos.entregado_en, /^\d{4}-\d\d-\d\dT/);
+});
+test('actualizarPedido: transición inválida no llama a update', async () => {
+  const c = clientePedido({ estado: 'pendiente_pago' });
+  await assert.rejects(crearDatosAdminSupabase(c).actualizarPedido('p1', { estado: 'enviado' }), /transicion_invalida/);
+  assert.ok(!c.log.some((x) => op(x.ops, 'update')));
+});
+test('actualizarPedido: si el estado cambió en el medio (webhook) → pedido_modificado', async () => {
+  const c = clientePedido({ estado: 'pendiente_pago', filasActualizadas: [] });
+  await assert.rejects(crearDatosAdminSupabase(c).actualizarPedido('p1', { estado: 'pagado' }), /pedido_modificado/);
+});
+test('actualizarPedido: limpiar la alerta; otra cosa es datos_invalidos; inexistente es no_encontrado', async () => {
+  const c = clientePedido();
+  await crearDatosAdminSupabase(c).actualizarPedido('p1', { alerta: null });
+  assert.deepEqual(op(c.log.find((x) => op(x.ops, 'update')).ops, 'update')[1], { alerta: null });
+  await assert.rejects(crearDatosAdminSupabase(clientePedido()).actualizarPedido('p1', { alerta: 'x' }), /datos_invalidos/);
+  await assert.rejects(crearDatosAdminSupabase(clienteTabla(() => ok(null))).actualizarPedido('p1', { estado: 'pagado' }), /no_encontrado/);
+});
+test('pedidos: un error de permisos se traduce a sin_permiso', async () => {
+  const c = clienteTabla(() => ({ data: null, error: { code: '42501', message: 'x' } }));
+  await assert.rejects(crearDatosAdminSupabase(c).listarPedidos(), /sin_permiso/);
+});
+
+test('listarConsultas: mapea filas y el nombre del modelo', async () => {
+  const c = clienteTabla(() => ok([{ id: 'c1', modelo_id: 'm1', modelos: { nombre: 'Sofá Roma' }, nombre: 'Ana', telefono: '11 5555-1234', email: null, tela: 'x', cp: '1425', mensaje: 'hola', medidas: { ancho: 1 }, foto_path: 'a/b.jpg', estado: 'nueva', creado_en: '2026-12-01T00:00:00Z' }]));
+  const [k] = await crearDatosAdminSupabase(c).listarConsultas();
+  assert.equal(k.modeloNombre, 'Sofá Roma');
+  assert.equal(k.fotoPath, 'a/b.jpg');
+  assert.equal(k.creadoEn, '2026-12-01T00:00:00Z');
+  assert.equal(op(c.log[0].ops, 'select')[1], '*, modelos(nombre)');
+});
+test('actualizarConsulta: valida el estado y exige permiso', async () => {
+  const c = clienteTabla(() => ok([{ id: 'c1' }]));
+  await crearDatosAdminSupabase(c).actualizarConsulta('c1', { estado: 'ganada' });
+  assert.deepEqual(op(c.log[0].ops, 'update')[1], { estado: 'ganada' });
+  await assert.rejects(crearDatosAdminSupabase(c).actualizarConsulta('c1', { estado: 'x' }), /datos_invalidos/);
+  await assert.rejects(crearDatosAdminSupabase(clienteTabla(() => ok([]))).actualizarConsulta('c1', { estado: 'ganada' }), /sin_permiso/);
+});
+test('urlFotoConsulta: URL firmada del bucket privado `consultas`', async () => {
+  const llamadas = [];
+  const c = { storage: { from(b) { return { async createSignedUrl(path, seg) { llamadas.push([b, path, seg]); return { data: { signedUrl: 'https://x/firmada' }, error: null }; } }; } } };
+  const url = await crearDatosAdminSupabase(c).urlFotoConsulta('2026/foto.jpg');
+  assert.equal(url, 'https://x/firmada');
+  assert.deepEqual(llamadas, [['consultas', '2026/foto.jpg', 3600]]);
+  assert.equal(await crearDatosAdminSupabase(c).urlFotoConsulta(null), null);
+  const mal = { storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: { message: 'x' } }) }) } };
+  await assert.rejects(crearDatosAdminSupabase(mal).urlFotoConsulta('a'), /x/);
+});
+
+test('listarZonas: ordenadas por cp_desde y en camelCase', async () => {
+  const c = clienteTabla(() => ok([{ id: 'z1', nombre: 'CABA', cp_desde: 1000, cp_hasta: 1499, costo: 25000, plazo_dias: 3 }]));
+  const z = await crearDatosAdminSupabase(c).listarZonas();
+  assert.deepEqual(z, [{ id: 'z1', nombre: 'CABA', cpDesde: 1000, cpHasta: 1499, costo: 25000, plazoDias: 3 }]);
+  assert.deepEqual(op(c.log[0].ops, 'order'), ['order', 'cp_desde']);
+});
+test('guardarZonas: zonas solapadas → zonas_invalidas sin tocar la base', async () => {
+  const c = clienteTabla(() => ok([]));
+  const zonas = [{ nombre: 'A', cpDesde: 1000, cpHasta: 1500, costo: 1, plazoDias: 1 }, { nombre: 'B', cpDesde: 1400, cpHasta: 1600, costo: 1, plazoDias: 1 }];
+  const err = await crearDatosAdminSupabase(c).guardarZonas(zonas).catch((e) => e);
+  assert.equal(err.message, 'zonas_invalidas');
+  assert.equal(err.errores.length, 1);
+  assert.equal(c.log.length, 0);
+});
+test('guardarZonas: upsert de las zonas (con id nuevo si falta) y después borra las que ya no están', async () => {
+  const c = clienteTabla((tabla, ops) => {
+    if (op(ops, 'upsert')) return ok([]);
+    if (op(ops, 'delete')) return ok([{ id: 'vieja' }]);
+    return ok([{ id: 'z1', nombre: 'A', cp_desde: 1000, cp_hasta: 1100, costo: 5, plazo_dias: 1 }, { id: 'vieja' }]);
+  });
+  const datos = crearDatosAdminSupabase(c);
+  // `ids` previos se leen con select('id'); las respuestas siguientes se ignoran.
+  await datos.guardarZonas([
+    { id: 'z1', nombre: 'A', cpDesde: 1000, cpHasta: 1100, costo: 5, plazoDias: 1 },
+    { nombre: 'Nueva', cpDesde: 2000, cpHasta: 2100, costo: 6, plazoDias: 2 },
+  ]);
+  const up = c.log.find((x) => op(x.ops, 'upsert'));
+  const filas = op(up.ops, 'upsert')[1];
+  assert.equal(filas.length, 2);
+  assert.deepEqual(filas[0], { id: 'z1', nombre: 'A', cp_desde: 1000, cp_hasta: 1100, costo: 5, plazo_dias: 1 });
+  assert.match(filas[1].id, /^[0-9a-f-]{36}$/);
+  const iUp = c.log.indexOf(up);
+  const del = c.log.find((x) => op(x.ops, 'delete'));
+  assert.ok(c.log.indexOf(del) > iUp, 'primero se guarda, después se borra');
+  assert.deepEqual(op(del.ops, 'in')[2], ['vieja']);
+});
+
+test('obtenerConfig: arma el objeto clave → valor', async () => {
+  const c = clienteTabla(() => ok([{ clave: 'cuotas_sin_interes', valor: 6 }, { clave: 'whatsapp', valor: '549' }]));
+  assert.deepEqual(await crearDatosAdminSupabase(c).obtenerConfig(), { cuotas_sin_interes: 6, whatsapp: '549' });
+});
+test('guardarConfig: upsert de las claves dadas y valida', async () => {
+  const c = clienteTabla((t, ops) => (op(ops, 'upsert') ? ok([]) : ok([{ clave: 'cuotas_sin_interes', valor: 3 }])));
+  const r = await crearDatosAdminSupabase(c).guardarConfig({ cuotas_sin_interes: 3, retiro_habilitado: false });
+  const up = op(c.log[0].ops, 'upsert');
+  assert.deepEqual(up[1], [{ clave: 'cuotas_sin_interes', valor: 3 }, { clave: 'retiro_habilitado', valor: false }]);
+  assert.deepEqual(up[2], { onConflict: 'clave' });
+  assert.equal(r.cuotas_sin_interes, 3);
+  await assert.rejects(crearDatosAdminSupabase(c).guardarConfig({ cuotas_sin_interes: 1 }), /datos_invalidos/);
+});

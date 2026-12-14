@@ -11,7 +11,9 @@ export function obtenerDatosAdmin() {
         const { crearDatosAdminDemo } = await import('./datos-admin-demo.mjs');
         const resp = await fetch(new URL('../../demo/catalogo.json', import.meta.url));
         if (!resp.ok) throw new Error('No se pudo cargar el catálogo de demostración');
-        return crearDatosAdminDemo(await resp.json());
+        const catalogo = await resp.json();
+        const ejemplos = await fetch(new URL('../../demo/pedidos.json', import.meta.url));   // pedidos y consultas de ejemplo
+        return crearDatosAdminDemo({ ...catalogo, ...(ejemplos.ok ? await ejemplos.json() : {}) });
       }
       const [{ createClient }, { crearDatosAdminSupabase }] = await Promise.all([
         import('https://esm.sh/@supabase/supabase-js@2.45'),

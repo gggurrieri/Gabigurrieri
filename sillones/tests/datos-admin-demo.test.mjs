@@ -119,3 +119,87 @@ test('fotos demo: sin lugar en localStorage da sin_espacio', async () => {
   await assert.rejects(() => datos.subirFoto(m.id, blobWebp(), {}), /sin_espacio/);
   storage.setItem = setItem;
 });
+
+// ───────── Pedidos, consultas, envíos y contenido (Task 15) ─────────
+const extra = JSON.parse(readFileSync(new URL('../demo/pedidos.json', import.meta.url), 'utf8'));
+const nuevo2 = () => { const storage = memoria(); return { storage, datos: crearDatosAdminDemo({ ...json, ...extra }, { storage }) }; };
+
+test('pedidos: se siembran 5 de ejemplo (pendiente, pagado, con alerta, arrepentido con código) y no se escribe nada al leer', async () => {
+  const { datos, storage } = nuevo2();
+  const l = await datos.listarPedidos();
+  assert.equal(l.length, 5);
+  assert.ok(l.some((p) => p.estado === 'pendiente_pago'));
+  assert.ok(l.some((p) => p.estado === 'pagado' && !p.alerta));
+  assert.ok(l.some((p) => p.alerta === 'monto_distinto'));
+  assert.match(l.find((p) => p.estado === 'arrepentido').arrepentimiento.codigo, /^ARR-[A-Z0-9]{6}$/);
+  assert.equal(storage.getItem('dem-admin-v1'), null);
+});
+test('pedidos: obtenerPedido y null si no existe', async () => {
+  const { datos } = nuevo2();
+  assert.equal((await datos.obtenerPedido('demo-p-1001')).numero, 1001);
+  assert.equal(await datos.obtenerPedido('nada'), null);
+});
+test('pedidos: cambiar de estado sigue la secuencia y persiste', async () => {
+  const { datos, storage } = nuevo2();
+  const p = await datos.actualizarPedido('demo-p-1001', { estado: 'pagado' });
+  assert.equal(p.estado, 'pagado');
+  assert.equal(JSON.parse(storage.getItem('dem-admin-v1')).pedidos.find((x) => x.id === 'demo-p-1001').estado, 'pagado');
+  await assert.rejects(datos.actualizarPedido('demo-p-1001', { estado: 'enviado' }), /transicion_invalida/);
+  await assert.rejects(datos.actualizarPedido('nada', { estado: 'pagado' }), /no_encontrado/);
+});
+test('pedidos: pasar a entregado guarda entregadoEn; los otros estados no', async () => {
+  const { datos } = nuevo2();
+  assert.equal((await datos.actualizarPedido('demo-p-1002', { estado: 'en_fabricacion' })).entregadoEn, null);
+  const e = await datos.actualizarPedido('demo-p-1005', { estado: 'entregado' });
+  assert.equal(e.estado, 'entregado');
+  assert.ok(Date.now() - new Date(e.entregadoEn).getTime() < 60000);
+});
+test('pedidos: cancelar con confirmación se permite en curso y no en arrepentido', async () => {
+  const { datos } = nuevo2();
+  assert.equal((await datos.actualizarPedido('demo-p-1001', { estado: 'cancelado' })).estado, 'cancelado');
+  await assert.rejects(datos.actualizarPedido('demo-p-1004', { estado: 'cancelado' }), /transicion_invalida/);
+});
+test('pedidos: marcar la alerta como revisada', async () => {
+  const { datos } = nuevo2();
+  assert.equal((await datos.actualizarPedido('demo-p-1003', { alerta: null })).alerta, null);
+  await assert.rejects(datos.actualizarPedido('demo-p-1003', { alerta: 'otra' }), /datos_invalidos/);
+});
+test('consultas: se siembran, se cambia el estado y persiste; foto firmada es null en demo', async () => {
+  const { datos, storage } = nuevo2();
+  const l = await datos.listarConsultas();
+  assert.equal(l.length, 3);
+  assert.equal((await datos.actualizarConsulta('demo-c-1', { estado: 'cotizada' })).estado, 'cotizada');
+  assert.equal(JSON.parse(storage.getItem('dem-admin-v1')).consultas.find((c) => c.id === 'demo-c-1').estado, 'cotizada');
+  await assert.rejects(datos.actualizarConsulta('demo-c-1', { estado: 'rara' }), /datos_invalidos/);
+  await assert.rejects(datos.actualizarConsulta('nada', { estado: 'ganada' }), /no_encontrado/);
+  assert.equal(await datos.urlFotoConsulta('x.jpg'), null);
+});
+test('zonas: lista las del catálogo; guardar valida y no guarda zonas solapadas', async () => {
+  const { datos, storage } = nuevo2();
+  assert.equal((await datos.listarZonas()).length, json.zonas.length);
+  const zonas = await datos.listarZonas();
+  zonas[1].cpDesde = 1400;                     // se pisa con CABA (1000–1499)
+  const err = await datos.guardarZonas(zonas).catch((e) => e);
+  assert.equal(err.message, 'zonas_invalidas');
+  assert.match(err.errores[0], /se pisan/);
+  assert.equal(storage.getItem('dem-admin-v1'), null);
+  zonas[1].cpDesde = 1500;
+  zonas.push({ nombre: 'Nueva', cpDesde: 3000, cpHasta: 3100, costo: 50000, plazoDias: 7 });
+  const g = await datos.guardarZonas(zonas);
+  assert.equal(g.length, json.zonas.length + 1);
+  assert.ok(g.every((z) => z.id));
+  assert.deepEqual(g.map((z) => z.cpDesde), [...g.map((z) => z.cpDesde)].sort((a, b) => a - b));
+  assert.equal(JSON.parse(storage.getItem('dem-admin-v1')).zonas.length, g.length);
+});
+test('config: obtener y guardar parcial; valida; el estado guardado también contiene los modelos', async () => {
+  const { datos, storage } = nuevo2();
+  assert.equal((await datos.obtenerConfig()).cuotas_sin_interes, 6);
+  const c = await datos.guardarConfig({ cuotas_sin_interes: 3 });
+  assert.equal(c.cuotas_sin_interes, 3);
+  assert.equal(c.whatsapp, '5491100000000');
+  await assert.rejects(datos.guardarConfig({ cuotas_sin_interes: 1 }), /datos_invalidos/);
+  const guardado = JSON.parse(storage.getItem('dem-admin-v1'));
+  assert.equal(guardado.config.cuotas_sin_interes, 3);
+  assert.equal(guardado.modelos.length, json.modelos.length);
+  assert.equal((await crearDatosAdminDemo({ ...json, ...extra }, { storage }).obtenerConfig()).cuotas_sin_interes, 3);
+});

@@ -94,3 +94,23 @@ test('lo borrado en el panel no vuelve al catálogo, ni siquiera si se borra tod
   m.delete('dem-admin-v1');
   assert.ok((await d.listarModelos()).length >= 4, 'sin estado del panel se ve el JSON');
 });
+
+test('el catálogo demo público lee config, zonas y contenido que editó el panel (dem-admin-v1)', async () => {
+  const m = new Map();
+  const storage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) };
+  const d = crearDatosDemo(json, { storage });
+  assert.equal((await d.obtenerConfig()).cuotas_sin_interes, 6);
+  m.set('dem-admin-v1', JSON.stringify({
+    modelos: json.modelos,
+    config: { ...json.config, cuotas_sin_interes: 3, contenido_inicio: { titulo: 'Nuevo título', bajada: 'x' } },
+    zonas: [{ id: 'z9', nombre: 'Solo una', cpDesde: 1000, cpHasta: 1100, costo: 1, plazoDias: 1 }],
+  }));
+  const c = await d.obtenerConfig();
+  assert.equal(c.cuotas_sin_interes, 3);
+  assert.equal(c.contenido_inicio.titulo, 'Nuevo título');
+  assert.equal(c.whatsapp, json.config.whatsapp);
+  assert.deepEqual((await d.listarZonas()).map((z) => z.id), ['z9']);
+  m.set('dem-admin-v1', JSON.stringify({ modelos: json.modelos }));      // sin config ni zonas: vale el JSON
+  assert.equal((await d.obtenerConfig()).cuotas_sin_interes, 6);
+  assert.equal((await d.listarZonas()).length, json.zonas.length);
+});
