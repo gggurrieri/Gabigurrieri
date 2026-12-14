@@ -49,7 +49,8 @@ export function elegirConector(env) {
   const modo = env.PAGOS_MODO;
   if (modo !== 'simulado' && modo !== 'nave') throw new Error('pagos_modo_invalido');
   if (modo === 'simulado') {
-    if (env.ENTORNO === 'produccion') throw new Error('modo_simulado_en_produccion');
+    // Solo con ENTORNO exactamente 'desarrollo': un ENTORNO ausente o mal escrito se trata como producción.
+    if (env.ENTORNO !== 'desarrollo') throw new Error('modo_simulado_en_produccion');
     if (!env.SIMULADO_SECRETO) throw new Error('simulado_sin_secreto');
     return crearConectorSimulado({ secreto: env.SIMULADO_SECRETO, urlPantalla: env.SIMULADO_URL_PANTALLA ?? '' });
   }

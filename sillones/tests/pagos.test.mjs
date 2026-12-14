@@ -41,6 +41,10 @@ test('crearPago arma la url y pagoRef sim_', async () => {
 test('elegirConector', () => {
   assert.throws(() => elegirConector({ PAGOS_MODO: 'simulado', ENTORNO: 'produccion', SIMULADO_SECRETO: 'x' }), /modo_simulado_en_produccion/);
   assert.throws(() => elegirConector({ PAGOS_MODO: 'otro' }), /pagos_modo_invalido/);
+  // simulado solo con ENTORNO === 'desarrollo': ausente, vacío o mal escrito cuenta como producción.
+  for (const ENTORNO of [undefined, '', 'production', 'Desarrollo', 'dev']) {
+    assert.throws(() => elegirConector({ PAGOS_MODO: 'simulado', ENTORNO, SIMULADO_SECRETO: 'x' }), /modo_simulado_en_produccion/, String(ENTORNO));
+  }
   assert.throws(() => elegirConector({ PAGOS_MODO: 'simulado', ENTORNO: 'desarrollo' }), /simulado_sin_secreto/);
   assert.throws(() => elegirConector({ PAGOS_MODO: 'nave', ENTORNO: 'produccion' }), /nave_no_configurado/);
   const c = elegirConector({ PAGOS_MODO: 'simulado', ENTORNO: 'desarrollo', SIMULADO_SECRETO: 'x', SIMULADO_URL_PANTALLA: 'https://x/p' });

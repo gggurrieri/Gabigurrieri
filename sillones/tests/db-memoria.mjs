@@ -6,13 +6,13 @@ export function crearDbMemoria({ modelos, zonas, config }) {
   const eventos = new Map();
   let numero = 100;
   const db = {
-    pedidos, eventos, fallosDeActualizacion: 0, alActualizar: null,
+    pedidos, eventos, fallosDeActualizacion: 0, alActualizar: null, fallarTrasActualizar: 0,
     async cargarCatalogo(slugs) {
       return { modelos: structuredClone(modelos.filter((m) => slugs.includes(m.slug))), zonas: structuredClone(zonas), config: structuredClone(config) };
     },
     async cargarConfig() { return structuredClone(config); },
     async insertarPedido(fila) {
-      const p = { ...structuredClone(fila), id: `id-${numero}`, numero: ++numero, pago_ref: null, alerta: null, resultado_pago: null, version: 0 };
+      const p = { ...structuredClone(fila), id: `id-${numero}`, numero: ++numero, pago_ref: null, pago_ref_aprobado: null, alerta: null, resultado_pago: null, email_pagado_enviado: false, version: 0 };
       pedidos.push(p);
       return { id: p.id, numero: p.numero };
     },
@@ -32,7 +32,15 @@ export function crearDbMemoria({ modelos, zonas, config }) {
       const p = pedidos.find((x) => x.id === id && x.version === version);
       if (!p) return 0;
       Object.assign(p, campos); p.version++;
+      // Commit ambiguo: el update quedó guardado pero la respuesta de la base falla.
+      if (db.fallarTrasActualizar > 0) { db.fallarTrasActualizar--; throw new Error('respuesta perdida tras el commit'); }
       return 1;
+    },
+    async marcarEmailPagado(id) {
+      const p = pedidos.find((x) => x.id === id && x.email_pagado_enviado === false);
+      if (!p) return false;
+      p.email_pagado_enviado = true; p.version++;
+      return true;
     },
   };
   return db;

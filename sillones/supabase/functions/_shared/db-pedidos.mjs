@@ -3,7 +3,7 @@
 // Módulo puro (no importa supabase-js), compartido con el servidor.
 import { modeloDesdeFila, zonaDesdeFila, configDesdeFilas, SELECT_MODELO } from './filas.mjs';
 
-const CAMPOS_PEDIDO = 'id, numero, token_consulta, estado, medio, cliente, total, pago_ref, alerta, resultado_pago, version';
+const CAMPOS_PEDIDO = 'id, numero, token_consulta, estado, medio, cliente, total, pago_ref, pago_ref_aprobado, alerta, resultado_pago, email_pagado_enviado, version';
 
 function comprobar({ data, error }) {
   if (error) throw new Error(`supabase: ${error.message ?? error.code ?? 'error'}`);
@@ -58,6 +58,12 @@ export function crearDbPedidos(db) {
     async actualizarPagoCondicional(id, version, campos) {
       const filas = comprobar(await db.from('pedidos').update(campos).eq('id', id).eq('version', version).select('id'));
       return filas.length;
+    },
+    // update ... set email_pagado_enviado = true where id = ? and email_pagado_enviado = false
+    // → true solo para quien lo cambió (así los emails de pago se mandan una sola vez).
+    async marcarEmailPagado(id) {
+      const filas = comprobar(await db.from('pedidos').update({ email_pagado_enviado: true }).eq('id', id).eq('email_pagado_enviado', false).select('id'));
+      return filas.length === 1;
     },
   };
 }

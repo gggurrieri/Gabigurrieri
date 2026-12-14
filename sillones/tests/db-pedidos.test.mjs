@@ -69,3 +69,15 @@ test('guardarPagoRef exige actualizar exactamente una fila', async () => {
   const db = crearDbPedidos(clienteFalso(() => ({ data: [], error: null })));
   await assert.rejects(db.guardarPagoRef('p', 'r'), /no guardado/);
 });
+
+test('marcarEmailPagado: update condicional email_pagado_enviado false → true', async () => {
+  let data = [{ id: 'p1' }];
+  const c = clienteFalso(() => ({ data, error: null }));
+  const db = crearDbPedidos(c);
+  assert.equal(await db.marcarEmailPagado('p1'), true);
+  const ll = c.registro[0].llamadas;
+  assert.deepEqual(ll[0], ['update', { email_pagado_enviado: true }]);
+  assert.deepEqual(ll.filter((l) => l[0] === 'eq'), [['eq', 'id', 'p1'], ['eq', 'email_pagado_enviado', false]]);
+  data = [];
+  assert.equal(await db.marcarEmailPagado('p1'), false);
+});

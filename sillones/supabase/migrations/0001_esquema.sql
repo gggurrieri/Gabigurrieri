@@ -110,6 +110,10 @@ create table public.pedidos (
   -- Concurrencia optimista del webhook: cada update sube la versión (trigger) y el webhook
   -- actualiza con `where id = ? and version = <leída>` (ver lib/servidor-pago.mjs).
   version int not null default 0,
+  -- Referencia del pago que pasó el pedido a pagado: reaplicar ese mismo pago es idempotente.
+  pago_ref_aprobado text,
+  -- Los emails de pago aprobado se mandan una sola vez (update condicional false → true).
+  email_pagado_enviado boolean not null default false,
   entregado_en timestamptz,
   creado_en timestamptz not null default now(),
   actualizado_en timestamptz not null default now()

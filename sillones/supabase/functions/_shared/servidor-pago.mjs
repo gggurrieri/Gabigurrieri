@@ -5,7 +5,7 @@
 // deps = {
 //   db: adaptador de base (ver lib/db-pedidos.mjs: cargarCatalogo, cargarConfig, insertarPedido,
 //       guardarPagoRef, marcarPedido, pedidoPorPagoRef, pedidoPorNumero, insertarEvento, borrarEvento,
-//       actualizarPagoCondicional),
+//       actualizarPagoCondicional, marcarEmailPagado),
 //   env: { ENTORNO, PAGOS_MODO, SIMULADO_SECRETO, SIMULADO_URL_PANTALLA?, SITIO_URL, SUPABASE_URL, EMAIL_COMERCIO? },
 //   enviarEmail: ({ para, asunto, html }) => Promise<void>,
 //   conector?: conector de pago ya armado (si falta, se elige con elegirConector(env)),
@@ -14,6 +14,7 @@ import { recalcularPedido, aplicarNotificacion } from './pedido.mjs';
 import { elegirConector } from './pagos.mjs';
 import { validarCliente } from './validacion.mjs';
 import { formatoPesos } from './precio.mjs';
+import { emailConfigurado } from './email.mjs';
 
 const MAX_CUERPO = 64 * 1024;
 const MAX_ITEMS = 50;
@@ -180,7 +181,10 @@ export async function manejarCrearPago(req, deps) {
 //     (un trigger sube `version` en cada update). Si no actualizó ninguna fila, otro aviso cambió el
 //     pedido en el medio: se relee y se reaplica una vez;
 //  3) si aun así no se pudo (o algo falla después de insertar el evento), se borra el evento y se
-//     responde 500 para que el proveedor reintente y el aviso no se pierda.
+//     responde 500 para que el proveedor reintente y el aviso no se pierda;
+//  4) commit ambiguo (el update se guardó pero falló la respuesta → 500 → reintento): el reintento ve el
+//     pedido ya pagado por la misma referencia y monto y lo trata como idempotente (sin alerta), y los
+//     emails salen una sola vez gracias a `email_pagado_enviado` (ver avisarPagoUnaVez).
 export async function manejarWebhook(req, deps) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_WEBHOOK });
   if (req.method !== 'POST') return responder(CORS_WEBHOOK, { error: 'metodo_no_permitido' }, 405);
@@ -196,7 +200,7 @@ export async function manejarWebhook(req, deps) {
   let ev;
   try {
     const crudo = await leerCuerpo(req);
-    if (crudo === null) return responder(CORS_WEBHOOK, { error: 'aviso_invalido' }, 401);
+    if (crudo === null) return responder(CORS_WEBHOOK, { error: 'aviso_demasiado_grande' }, 413);
     ev = await conector.verificarNotificacion(new Request(req.url, { method: 'POST', headers: req.headers, body: crudo }));
   } catch {
     ev = { valida: false };
@@ -213,29 +217,53 @@ export async function manejarWebhook(req, deps) {
     }
     const evento = { eventoId: ev.eventoId, pagoRef: ev.pagoRef, resultado: ev.resultado, monto: ev.monto };
     insertado = await db.insertarEvento({ eventoId: ev.eventoId, pedidoId: pedido.id, payload: evento });
-    if (!aplicarNotificacion(pedido, evento, !insertado).procesar) return responder(CORS_WEBHOOK, { ok: true });
+    if (!insertado) {
+      // yaProcesado: no se toca el estado, pero si quedaron emails sin mandar (corte tras el update), se mandan.
+      await avisarPagoUnaVez(deps, pedido, evento);
+      return responder(CORS_WEBHOOK, { ok: true });
+    }
 
-    for (let intento = 0; intento < 2; intento++) {
+    let aplicado = false;
+    for (let intento = 0; intento < 2 && !aplicado; intento++) {
       if (intento > 0) pedido = await db.pedidoPorPagoRef(ev.pagoRef);
+      // Reaplicación del mismo pago (p. ej. un commit ambiguo: el update se guardó pero la respuesta falló,
+      // se borró el evento y el proveedor reintentó): no es un pago duplicado, no se cambia nada.
+      if (yaPagadoPorEste(pedido, evento)) { aplicado = true; break; }
       const r = aplicarNotificacion(pedido, evento, false);
+      const pasaAPagado = pedido.estado !== 'pagado' && r.estado === 'pagado';
       const campos = {
         estado: r.estado,
         alerta: r.alerta ?? pedido.alerta ?? null,
         // El último resultado solo cuenta mientras el pedido espera el pago (un rechazo tardío no lo pisa).
         resultado_pago: pedido.estado === 'pendiente_pago' ? evento.resultado : (pedido.resultado_pago ?? null),
+        pago_ref_aprobado: pasaAPagado ? evento.pagoRef : (pedido.pago_ref_aprobado ?? null),
       };
-      const n = await db.actualizarPagoCondicional(pedido.id, pedido.version, campos);
-      if (n === 1) {
-        if (pedido.estado !== 'pagado' && r.estado === 'pagado') await avisarPago(deps, pedido);
-        return responder(CORS_WEBHOOK, { ok: true });
+      if (await db.actualizarPagoCondicional(pedido.id, pedido.version, campos) === 1) {
+        pedido = { ...pedido, ...campos };
+        aplicado = true;
       }
     }
-    throw new Error('pedido_modificado_en_paralelo');
+    if (!aplicado) throw new Error('pedido_modificado_en_paralelo');
+    await avisarPagoUnaVez(deps, pedido, evento);
+    return responder(CORS_WEBHOOK, { ok: true });
   } catch (e) {
     console.error('webhook-pago', ev.eventoId, e);
     if (insertado) await db.borrarEvento(ev.eventoId).catch((e2) => console.error('webhook-pago: no se pudo borrar el evento', ev.eventoId, e2));
     return error500();
   }
+}
+
+// El pedido ya está pagado por ESTE mismo pago (misma referencia y monto): reaplicarlo es idempotente.
+// Un aprobado de otra referencia sobre un pedido pagado sigue siendo pago_duplicado (aplicarNotificacion).
+const yaPagadoPorEste = (pedido, evento) => evento.resultado === 'aprobado' && pedido.estado === 'pagado'
+  && pedido.resultado_pago === 'aprobado' && pedido.pago_ref_aprobado === evento.pagoRef && evento.monto === pedido.total;
+
+// Emails de pago aprobado, una sola vez por pedido: se "reserva" el envío con un update condicional
+// (email_pagado_enviado false → true) antes de mandar, así dos avisos en paralelo no los duplican.
+async function avisarPagoUnaVez(deps, pedido, evento) {
+  if (!yaPagadoPorEste(pedido, evento) || pedido.email_pagado_enviado) return;
+  if (!(await deps.db.marcarEmailPagado(pedido.id))) return;
+  await avisarPago(deps, pedido);
 }
 
 async function avisarPago(deps, pedido) {
@@ -268,7 +296,8 @@ export async function manejarEstado(req, deps) {
   try {
     const q = new URL(req.url).searchParams;
     if (q.get('salud') === '1') {
-      return responder(CORS_ESTADO, { entorno: deps.env.ENTORNO ?? null, pagosModo: deps.env.PAGOS_MODO ?? null });
+      // `email` false bloquea la publicación (Task 17) mientras no haya proveedor de email configurado.
+      return responder(CORS_ESTADO, { entorno: deps.env.ENTORNO ?? null, pagosModo: deps.env.PAGOS_MODO ?? null, email: emailConfigurado(deps.env) });
     }
     const numero = q.get('numero') ?? '', token = q.get('token') ?? '';
     if (!/^\d{1,9}$/.test(numero) || !/^[0-9a-f]{32}$/.test(token)) return noEncontrado();
