@@ -373,13 +373,16 @@ function montarAMedida({ modelo, datos, telaActual, icp, linkWa }) {
   };
   const foto = campo('foto', 'Foto del espacio o de un sillón de referencia (opcional, hasta 5 MB)', { tipo: 'file', ancho: true });
   foto.querySelector('input').accept = 'image/jpeg,image/png,image/webp';
+  const trampa = campo('sitio_web', 'No completar este campo');
+  trampa.hidden = true; trampa.setAttribute('aria-hidden', 'true');
+  trampa.querySelector('input').tabIndex = -1; trampa.querySelector('input').autocomplete = 'off';
   const enviar = el('button', 'boton', 'Enviar consulta'); enviar.type = 'submit';
   form.append(
     campo('ancho', 'Ancho (cm)', { numero: true }), campo('profundidad', 'Profundidad (cm)', { numero: true }),
     campo('alto', 'Alto (cm, opcional)', { numero: true }), campo('tela', 'Tela'),
     campo('cp-consulta', 'Código postal'), campo('nombre', 'Nombre'),
     campo('telefono', 'Teléfono', { tipo: 'tel' }), campo('email', 'Email (opcional)', { tipo: 'email' }),
-    campo('mensaje', 'Mensaje (opcional)', { area: true, ancho: true }), foto, enviar);
+    campo('mensaje', 'Mensaje (opcional)', { area: true, ancho: true }), foto, trampa, enviar);
   const estado = el('div', 'ficha__resultado'); estado.setAttribute('aria-live', 'polite');
   panel.replaceChildren(el('h2', null, 'Pedilo a medida'),
     el('p', null, 'Contanos las medidas que necesitás y te cotizamos. No se vende online: lo respondemos nosotros.'), form, estado);
@@ -408,9 +411,12 @@ function montarAMedida({ modelo, datos, telaActual, icp, linkWa }) {
     };
     if (num('alto') !== undefined) consulta.medidas.alto = num('alto');
     if (c('email').value.trim()) consulta.email = c('email').value.trim();
+    if (c('sitio_web').value) consulta.sitio_web = c('sitio_web').value; // honeypot: lo completan solo los bots
     if (c('mensaje').value.trim()) consulta.mensaje = c('mensaje').value.trim();
     let errs;
-    if (archivo && archivo.size > FOTO_MAX_BYTES) {
+    if (archivo && !/^image\/(jpeg|png|webp)$/.test(archivo.type)) {
+      errs = { ...validarConsulta(consulta), foto: 'La foto tiene que ser JPG, PNG o WebP' };
+    } else if (archivo && archivo.size > FOTO_MAX_BYTES) {
       errs = { ...validarConsulta(consulta), foto: 'La foto pesa más de 5 MB' };
     } else {
       if (archivo) consulta.foto = await leerFoto(archivo);

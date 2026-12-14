@@ -132,10 +132,14 @@ create table public.consultas (
   id uuid primary key default gen_random_uuid(),
   modelo_id uuid references public.modelos (id) on delete set null,
   nombre text not null,
-  contacto text not null,
+  telefono text not null,
+  email text,
+  tela text,
+  cp text,
   mensaje text not null default '',
   medidas jsonb,
-  atendida boolean not null default false,
+  foto_path text,
+  estado text not null default 'nueva' check (estado in ('nueva', 'cotizada', 'ganada', 'perdida')),
   creado_en timestamptz not null default now()
 );
 
@@ -246,3 +250,12 @@ create policy fotos_storage_borrar on storage.objects
 -- 1) En Supabase Auth, desactivar los registros públicos (Sign ups) del proyecto.
 -- 2) Crear el usuario del panel y registrarlo como administrador:
 --      insert into public.admins (user_id) values ('<id del usuario en auth.users>');
+
+-- Fotos de consultas a medida: bucket PRIVADO. Las escribe la función con la service role;
+-- solo los administradores las leen (sin acceso anónimo).
+insert into storage.buckets (id, name, public)
+values ('consultas', 'consultas', false)
+on conflict (id) do nothing;
+
+create policy consultas_storage_leer_admin on storage.objects
+  for select to authenticated using (bucket_id = 'consultas' and public.es_admin());
