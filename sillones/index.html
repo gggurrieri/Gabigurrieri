@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inicio — DEM Hogar, deco y confort</title>
+<link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/tienda.css">
+</head>
+<body>
+<main id="contenido">
+  <section class="hero" id="hero" aria-labelledby="titulo-inicio">
+    <div class="hero__foto" id="hero-foto"></div>
+    <div class="hero__texto"><h1 id="titulo-inicio">&nbsp;</h1><p id="hero-bajada"></p><a class="boton" href="productos.html">Ver productos</a></div>
+  </section>
+  <section class="contenedor seccion" aria-labelledby="t-dest">
+    <h2 id="t-dest">Destacados</h2>
+    <ul class="grilla" id="destacados"><li class="cargando">Cargando…</li></ul>
+  </section>
+  <section class="seccion--hueso"><div class="contenedor"><ul class="confianza" data-confianza id="confianza"></ul></div></section>
+</main>
+<script src="config.js"></script>
+<script type="module">
+import { iniciar } from './js/inicio.mjs';
+iniciar();
+</script>
+</body>
+</html>

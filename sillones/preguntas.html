@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preguntas frecuentes — DEM Hogar, deco y confort</title>
+<link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/tienda.css">
+</head>
+<body>
+<main id="contenido">
+  <section class="contenedor seccion texto-largo">
+    <h1>Preguntas frecuentes</h1>
+    <div class="preguntas" id="preguntas"><p class="cargando">Cargando…</p></div>
+  </section>
+</main>
+<script src="config.js"></script>
+<script type="module">
+import { montarLayout } from './js/layout.mjs';
+const { config } = await montarLayout({ titulo: 'Preguntas frecuentes' });
+const cont = document.getElementById('preguntas');
+cont.replaceChildren();
+for (const { pregunta, respuesta } of config.preguntas ?? []) {
+  const d = document.createElement('details');
+  const s = document.createElement('summary');
+  s.textContent = pregunta;
+  const p = document.createElement('p');
+  p.textContent = respuesta;
+  d.append(s, p);
+  cont.append(d);
+}
+</script>
+</body>
+</html>
