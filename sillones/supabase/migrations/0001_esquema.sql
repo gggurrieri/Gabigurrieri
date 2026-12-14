@@ -21,7 +21,7 @@ create table public.modelos (
 
 create table public.opciones_cuerpos (
   id uuid primary key default gen_random_uuid(),
-  modelo_id uuid not null references public.modelos (id) on delete cascade,
+  modelo_id uuid not null,
   cuerpos int not null check (cuerpos > 0),
   precio int not null check (precio >= 0),
   precio_anterior int check (precio_anterior is null or precio_anterior >= 0),
@@ -31,37 +31,44 @@ create table public.opciones_cuerpos (
   alto_asiento int check (alto_asiento is null or alto_asiento > 0),
   chaise int check (chaise is null or chaise > 0),
   activo boolean not null default true,
-  orden int not null default 0
+  orden int not null default 0,
+  constraint opciones_cuerpos_modelo_id_fkey foreign key (modelo_id) references public.modelos (id) on delete cascade
 );
 create index on public.opciones_cuerpos (modelo_id);
 
 create table public.telas (
   id uuid primary key default gen_random_uuid(),
-  modelo_id uuid not null references public.modelos (id) on delete cascade,
+  modelo_id uuid not null,
   nombre text not null,
   color_hex text not null default '#cccccc' check (color_hex ~ '^#[0-9a-fA-F]{6}$'),
   recargo int not null default 0 check (recargo >= 0),
   foto_path text,
   activo boolean not null default true,
-  orden int not null default 0
+  orden int not null default 0,
+  constraint telas_modelo_id_fkey foreign key (modelo_id) references public.modelos (id) on delete cascade
 );
 create index on public.telas (modelo_id);
 
 create table public.combinaciones_desactivadas (
-  modelo_id uuid not null references public.modelos (id) on delete cascade,
-  opcion_id uuid not null references public.opciones_cuerpos (id) on delete cascade,
-  tela_id uuid not null references public.telas (id) on delete cascade,
-  primary key (opcion_id, tela_id)
+  modelo_id uuid not null,
+  opcion_id uuid not null,
+  tela_id uuid not null,
+  primary key (opcion_id, tela_id),
+  constraint combinaciones_desactivadas_modelo_id_fkey foreign key (modelo_id) references public.modelos (id) on delete cascade,
+  constraint combinaciones_desactivadas_opcion_id_fkey foreign key (opcion_id) references public.opciones_cuerpos (id) on delete cascade,
+  constraint combinaciones_desactivadas_tela_id_fkey foreign key (tela_id) references public.telas (id) on delete cascade
 );
 create index on public.combinaciones_desactivadas (modelo_id);
 
 create table public.fotos (
   id uuid primary key default gen_random_uuid(),
-  modelo_id uuid not null references public.modelos (id) on delete cascade,
+  modelo_id uuid not null,
   path text not null,
   orden int not null default 0,
   es_portada boolean not null default false,
-  tela_id uuid references public.telas (id) on delete set null
+  tela_id uuid,
+  constraint fotos_modelo_id_fkey foreign key (modelo_id) references public.modelos (id) on delete cascade,
+  constraint fotos_tela_id_fkey foreign key (tela_id) references public.telas (id) on delete set null
 );
 create index on public.fotos (modelo_id);
 
@@ -143,6 +150,21 @@ create table public.arrepentimientos (
   creado_en timestamptz not null default now()
 );
 
+-- ───────── Administradores del panel ─────────
+create table public.admins (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  creado_en timestamptz not null default now()
+);
+alter table public.admins enable row level security;  -- sin policies: nadie la lee directo
+revoke all on public.admins from anon, authenticated;
+
+create function public.es_admin() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.admins where user_id = auth.uid())
+$$;
+revoke execute on function public.es_admin() from public;
+grant execute on function public.es_admin() to anon, authenticated;
+
 -- ───────── RLS ─────────
 alter table public.modelos enable row level security;
 alter table public.opciones_cuerpos enable row level security;
@@ -176,19 +198,19 @@ create policy zonas_lectura_publica on public.zonas_envio
 create policy config_lectura_publica on public.config
   for select to anon, authenticated using (true);
 
--- Panel (usuarios autenticados): todo. Las policies "for all" incluyen la lectura
+-- Panel (solo administradores, public.es_admin()): todo. Las policies "for all" incluyen la lectura
 -- de modelos no publicados (se combinan con las de arriba por OR).
-create policy modelos_panel on public.modelos for all to authenticated using (true) with check (true);
-create policy opciones_panel on public.opciones_cuerpos for all to authenticated using (true) with check (true);
-create policy telas_panel on public.telas for all to authenticated using (true) with check (true);
-create policy combinaciones_panel on public.combinaciones_desactivadas for all to authenticated using (true) with check (true);
-create policy fotos_panel on public.fotos for all to authenticated using (true) with check (true);
-create policy zonas_panel on public.zonas_envio for all to authenticated using (true) with check (true);
-create policy config_panel on public.config for all to authenticated using (true) with check (true);
-create policy pedidos_panel on public.pedidos for all to authenticated using (true) with check (true);
-create policy eventos_pago_panel on public.eventos_pago for all to authenticated using (true) with check (true);
-create policy consultas_panel on public.consultas for all to authenticated using (true) with check (true);
-create policy arrepentimientos_panel on public.arrepentimientos for all to authenticated using (true) with check (true);
+create policy modelos_panel on public.modelos for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy opciones_panel on public.opciones_cuerpos for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy telas_panel on public.telas for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy combinaciones_panel on public.combinaciones_desactivadas for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy fotos_panel on public.fotos for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy zonas_panel on public.zonas_envio for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy config_panel on public.config for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy pedidos_panel on public.pedidos for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy eventos_pago_panel on public.eventos_pago for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy consultas_panel on public.consultas for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy arrepentimientos_panel on public.arrepentimientos for all to authenticated using (public.es_admin()) with check (public.es_admin());
 
 -- anon no toca pedidos ni formularios: sin policy no vería filas, y además se le
 -- quitan los permisos para que cualquier intento falle con "permission denied".
@@ -204,17 +226,23 @@ insert into storage.buckets (id, name, public)
 values ('fotos', 'fotos', true)
 on conflict (id) do update set public = true;
 
-create policy fotos_storage_lectura on storage.objects
-  for select to anon, authenticated using (bucket_id = 'fotos');
+-- Sin policy de lectura para anon: las URL públicas del bucket público no la necesitan y así no se puede listar.
+create policy fotos_storage_leer_admin on storage.objects
+  for select to authenticated using (bucket_id = 'fotos' and public.es_admin());
 create policy fotos_storage_insertar on storage.objects
-  for insert to authenticated with check (bucket_id = 'fotos');
+  for insert to authenticated with check (bucket_id = 'fotos' and public.es_admin());
 create policy fotos_storage_actualizar on storage.objects
-  for update to authenticated using (bucket_id = 'fotos') with check (bucket_id = 'fotos');
+  for update to authenticated using (bucket_id = 'fotos' and public.es_admin()) with check (bucket_id = 'fotos' and public.es_admin());
 create policy fotos_storage_borrar on storage.objects
-  for delete to authenticated using (bucket_id = 'fotos');
+  for delete to authenticated using (bucket_id = 'fotos' and public.es_admin());
 
 -- ───────── Verificación (correr como rol anon, p. ej. con execute_sql tras `set role anon;`) ─────────
 -- 1) Debe FALLAR con "permission denied for table pedidos":
 --      select count(*) from pedidos;
 -- 2) Debe FUNCIONAR (devuelve 0 o la cantidad de modelos publicados):
 --      select count(*) from modelos where publicado;
+
+-- ───────── Alta del panel (manual, una vez) ─────────
+-- 1) En Supabase Auth, desactivar los registros públicos (Sign ups) del proyecto.
+-- 2) Crear el usuario del panel y registrarlo como administrador:
+--      insert into public.admins (user_id) values ('<id del usuario en auth.users>');

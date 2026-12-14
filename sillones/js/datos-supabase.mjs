@@ -35,7 +35,13 @@ export function modeloDesdeFila(f) {
   };
 }
 
-const SELECT_MODELO = '*, opciones_cuerpos(*), telas(*), combinaciones_desactivadas(*), fotos(*)';
+const SELECT_MODELO = [
+  '*',
+  'opciones_cuerpos!opciones_cuerpos_modelo_id_fkey(*)',
+  'telas!telas_modelo_id_fkey(*)',
+  'combinaciones_desactivadas!combinaciones_desactivadas_modelo_id_fkey(*)',
+  'fotos!fotos_modelo_id_fkey(*)',
+].join(', ');
 
 function comprobar({ data, error }) {
   if (error) throw new Error(error.message || 'error_supabase');

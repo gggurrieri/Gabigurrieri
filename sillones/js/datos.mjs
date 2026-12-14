@@ -4,6 +4,7 @@
 let instancia = null;
 
 function modoDemo(cfg) {
+  if (cfg.entorno === 'produccion') return !cfg.supabaseUrl; // en producción se ignora ?demo=1
   try {
     if (new URLSearchParams(globalThis.location?.search ?? '').get('demo') === '1') {
       globalThis.sessionStorage?.setItem('dem_demo', '1');
@@ -24,7 +25,7 @@ export function obtenerDatos() {
         return crearDatosDemo(await resp.json());
       }
       const [{ createClient }, { crearDatosSupabase }] = await Promise.all([
-        import('https://esm.sh/@supabase/supabase-js@2'),
+        import('https://esm.sh/@supabase/supabase-js@2.45'),
         import('./datos-supabase.mjs'),
       ]);
       const cliente = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
