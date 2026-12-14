@@ -36,13 +36,13 @@ export function dibujoMedidas(opcion, orientacion) {
     const izq = (orientacion ?? 'derecha') === 'izquierda';
     const x0 = izq ? pad + D : pad;
     const xChaise = izq ? pad : pad + W - D;
-    const yChaise = pad + D;
+    const yChaise = pad;
     w = W + 2 * pad;
-    h = pad + C + D + pad;
+    h = 2 * pad + C;
     cuerpo = `<rect x="${x0}" y="${pad}" width="${W - D}" height="${D}" fill="#e5e5e5" stroke="#000"/>` +
       `<rect x="${xChaise}" y="${yChaise}" width="${D}" height="${C}" fill="#e5e5e5" stroke="#000"/>` +
       `<text x="${pad + W / 2}" y="${h - 6}" text-anchor="middle" font-size="12">${ancho} cm</text>` +
-      `<text x="${izq ? 2 : w - 2}" y="${yChaise + C / 2}" text-anchor="${izq ? 'start' : 'end'}" font-size="12">${chaise} cm</text>` +
+      `<text x="${xChaise + D / 2}" y="${yChaise + C / 2}" text-anchor="middle" font-size="11">${chaise} cm</text>` +
       `<text x="${pad - 4}" y="${pad + D / 2}" text-anchor="end" font-size="12">${profundidad} cm</text>`;
   } else {
     const W = ancho * escala;

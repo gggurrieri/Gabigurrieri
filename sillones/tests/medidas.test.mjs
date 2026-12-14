@@ -30,3 +30,21 @@ test('dibujo sin orientación usa derecha por defecto y sin chaise no lleva atri
   assert.match(dibujoMedidas(e1, null), /data-chaise="derecha"/);
   assert.doesNotMatch(dibujoMedidas(o3, null), /data-chaise/);
 });
+
+const rects = svg => [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
+  .map(m => ({ x: +m[1], y: +m[2], w: +m[3], h: +m[4] }));
+const viewBoxH = svg => +svg.match(/viewBox="0 0 [\d.]+ ([\d.]+)"/)[1];
+
+test('geometría del chaise: el L ocupa exactamente la profundidad del chaise', () => {
+  // escala 0.5 px/cm, margen 30 px: la altura total es chaise*0.5 + 2*30
+  const svg = dibujoMedidas(e1, 'derecha');
+  assert.equal(viewBoxH(svg), 160 * 0.5 + 60);
+  const [body, chaise] = rects(svg);
+  assert.deepEqual(body, { x: 30, y: 30, w: 80, h: 45 });        // (250-90)*0.5 x 90*0.5
+  assert.deepEqual(chaise, { x: 110, y: 30, w: 45, h: 80 });     // 90*0.5 x 160*0.5, flush arriba
+});
+test('geometría del chaise izquierda', () => {
+  const [body, chaise] = rects(dibujoMedidas(e1, 'izquierda'));
+  assert.deepEqual(body, { x: 75, y: 30, w: 80, h: 45 });
+  assert.deepEqual(chaise, { x: 30, y: 30, w: 45, h: 80 });
+});
