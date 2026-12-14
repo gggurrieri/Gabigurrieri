@@ -99,35 +99,72 @@ function htmlsDe(dir) {
   return salida;
 }
 
-async function consultarSalud(base, tiempoMs = 8000) {
-  if (!base) return { error: 'no hay URL de funciones (supabaseUrl vacío en config.js y sin --url-funciones)' };
+const sinBarra = (u) => String(u).replace(/\/+$/, '');
+const cabeceras = (anonKey) => (anonKey ? { apikey: anonKey, Authorization: `Bearer ${anonKey}` } : {});
+
+async function pedirJson(fetchFn, url, anonKey, tiempoMs) {
   try {
-    const r = await fetch(`${base.replace(/\/+$/, '')}/estado-pedido?salud=1`, { signal: AbortSignal.timeout(tiempoMs) });
+    const r = await fetchFn(url, { headers: cabeceras(anonKey), signal: AbortSignal.timeout(tiempoMs) });
     if (!r.ok) return { error: `HTTP ${r.status}` };
-    return await r.json();
+    return { datos: await r.json() };
   } catch (e) {
     return { error: e?.name === 'TimeoutError' ? `sin respuesta en ${tiempoMs / 1000} s` : String(e?.message ?? e) };
   }
 }
 
-export async function verificar({ urlFunciones } = {}) {
+export async function consultarSalud(fetchFn, base, anonKey, tiempoMs = 8000) {
+  if (!base) return { error: 'no hay URL de funciones (supabaseUrl vacío en config.js y sin --url-funciones)' };
+  const r = await pedirJson(fetchFn, `${sinBarra(base)}/estado-pedido?salud=1`, anonKey, tiempoMs);
+  return r.error ? { error: r.error } : r.datos;
+}
+
+// Con Supabase: lee la fila "legales" de la tabla config (lectura pública para anon), como el sitio.
+// Devuelve { legales } o { error }.
+export async function leerLegalesRemotos(fetchFn, supabaseUrl, anonKey, tiempoMs = 8000) {
+  const r = await pedirJson(fetchFn, `${sinBarra(supabaseUrl)}/rest/v1/config?select=clave,valor`, anonKey, tiempoMs);
+  if (r.error) return { error: `no se pudo leer la tabla config: ${r.error}` };
+  if (!Array.isArray(r.datos)) return { error: 'la tabla config devolvió algo inesperado' };
+  return { legales: r.datos.find((f) => f.clave === 'legales')?.valor ?? null };
+}
+
+// Dependencias inyectables (fetch y archivos) para poder probarlo sin red ni disco.
+export async function verificar({ urlFunciones, supabaseUrl, anonKey } = {}, {
+  fetchFn = fetch,
+  leer = (ruta) => readFileSync(join(RAIZ, ruta), 'utf8'),
+  existe = (ruta) => existsSync(join(RAIZ, ruta)),
+  htmls = () => htmlsDe(RAIZ),
+} = {}) {
   let cfg = null;
-  try { cfg = parsearConfig(readFileSync(join(RAIZ, 'config.js'), 'utf8')); } catch { /* queda null */ }
-  const base = urlFunciones || (cfg?.supabaseUrl ? `${cfg.supabaseUrl.replace(/\/+$/, '')}/functions/v1` : '');
-  let legales = null;
-  try { legales = JSON.parse(readFileSync(join(RAIZ, 'demo/catalogo.json'), 'utf8'))?.config?.legales ?? null; } catch { /* queda null */ }
+  try { cfg = parsearConfig(leer('config.js')); } catch { /* queda null */ }
+  const url = supabaseUrl || cfg?.supabaseUrl || '';
+  const clave = anonKey || cfg?.supabaseAnonKey || '';
+  const base = urlFunciones || (url ? `${sinBarra(url)}/functions/v1` : '');
+  const salud = await consultarSalud(fetchFn, base, clave);
+  let resQr;
+  if (url) {
+    const r = await leerLegalesRemotos(fetchFn, url, clave);
+    resQr = r.error ? resultado(false, 'QR de Data Fiscal cargado', r.error) : revisarQr(r.legales, existe);
+  } else {
+    let legales = null;
+    try { legales = JSON.parse(leer('demo/catalogo.json'))?.config?.legales ?? null; } catch { /* queda null */ }
+    resQr = revisarQr(legales, existe);
+  }
   return [
     revisarConfig(cfg),
-    revisarSalud(await consultarSalud(base)),
-    revisarHtmls(htmlsDe(RAIZ)),
-    revisarQr(legales, (p) => existsSync(join(RAIZ, p))),
+    revisarSalud(salud),
+    revisarHtmls(htmls()),
+    resQr,
     revisarConectorNave(() => elegirConector({ PAGOS_MODO: 'nave', ENTORNO: 'produccion' })),
   ];
 }
 
+export function leerArgs(argv) {
+  const v = (n) => { const i = argv.indexOf(n); return i > 0 ? argv[i + 1] ?? '' : ''; };
+  return { urlFunciones: v('--url-funciones'), supabaseUrl: v('--supabase-url'), anonKey: v('--anon-key') };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const i = process.argv.indexOf('--url-funciones');
-  const { texto, pendientes } = formatearInforme(await verificar({ urlFunciones: i > 0 ? process.argv[i + 1] : '' }));
+  const { texto, pendientes } = formatearInforme(await verificar(leerArgs(process.argv)));
   console.log(texto);
   process.exit(pendientes ? 1 : 0);
 }

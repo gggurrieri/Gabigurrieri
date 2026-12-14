@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parsearConfig, revisarConfig, revisarSalud, revisarHtmls, revisarQr, revisarConectorNave, formatearInforme,
+  parsearConfig, revisarConfig, revisarSalud, revisarHtmls, revisarQr, revisarConectorNave, formatearInforme, verificar, leerArgs,
 } from '../tools/verificar-publicacion.mjs';
 
 const CFG_OK = { supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'k', entorno: 'produccion' };
@@ -66,4 +66,51 @@ test('formatearInforme marca ✓/✗ y cuenta pendientes', () => {
   assert.match(texto, /✓ A/);
   assert.match(texto, /✗ B/);
   assert.match(texto, /falta/);
+});
+
+// ── verificar() con fetch y archivos falsos ──
+const CONFIG_JS = "window.DEM_CONFIG = { supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon123', entorno: 'produccion' };";
+function armar({ legales, salud }) {
+  const pedidos = [];
+  const fetchFn = async (url, opts) => {
+    pedidos.push({ url, headers: opts.headers });
+    if (url.includes('/estado-pedido')) return { ok: true, json: async () => salud };
+    if (url.includes('/rest/v1/config')) return { ok: true, json: async () => [{ clave: 'cuotas_sin_interes', valor: 6 }, { clave: 'legales', valor: legales }] };
+    throw new Error('url inesperada');
+  };
+  const deps = { fetchFn, leer: (r) => { if (r === 'config.js') return CONFIG_JS; throw new Error('sin ' + r); }, existe: () => true, htmls: () => [] };
+  return { pedidos, deps };
+}
+
+test('verificar usa la config remota (no el demo) y manda apikey/Authorization', async () => {
+  const { pedidos, deps } = armar({
+    legales: { dataFiscalQr: 'https://x.supabase.co/storage/v1/object/public/fotos/qr.png', dataFiscalUrl: 'https://qr.afip.gob.ar/x' },
+    salud: { entorno: 'produccion', pagosModo: 'nave', email: true },
+  });
+  const r = await verificar({}, deps);
+  assert.deepEqual(r.map((i) => i.ok), [true, true, true, true, false]); // solo falta el conector Nave
+  assert.equal(pedidos.length, 2);
+  for (const p of pedidos) {
+    assert.equal(p.headers.apikey, 'anon123');
+    assert.equal(p.headers.Authorization, 'Bearer anon123');
+  }
+  assert.ok(pedidos.some((p) => p.url === 'https://x.supabase.co/functions/v1/estado-pedido?salud=1'));
+});
+
+test('verificar: QR remoto con marcador falla; error de red se informa sin lanzar', async () => {
+  const a = armar({ legales: { dataFiscalQr: '[COMPLETAR: x]', dataFiscalUrl: 'https://q' }, salud: {} });
+  assert.equal((await verificar({}, a.deps))[3].ok, false);
+  const deps = { ...a.deps, fetchFn: async () => { throw new Error('caído'); } };
+  const r = await verificar({}, deps);
+  assert.match(r[1].detalle, /caído/);
+  assert.match(r[3].detalle, /caído/);
+});
+
+test('leerArgs y salida del CLI: sale con 1 en el estado actual del repo', async () => {
+  assert.deepEqual(leerArgs(['n', 's', '--url-funciones', 'u', '--anon-key', 'k']), { urlFunciones: 'u', supabaseUrl: '', anonKey: 'k' });
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/verificar-publicacion.mjs', import.meta.url))], { encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /✗/);
 });
