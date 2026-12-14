@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkout — DEM Hogar, deco y confort</title>
+<link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/tienda.css">
+</head>
+<body>
+<main id="contenido">
+  <div class="contenedor seccion">
+    <h1>Finalizar compra</h1>
+    <div id="checkout"><p class="cargando">Cargando…</p></div>
+  </div>
+</main>
+<script src="config.js"></script>
+<script type="module">
+import { iniciar } from './js/checkout.mjs';
+iniciar();
+</script>
+</body>
+</html>

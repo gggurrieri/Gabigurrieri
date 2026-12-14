@@ -5,6 +5,7 @@ import { precioCombinacion, precioDesde, precioTransferencia, textoCuotas, forma
 import { entraEnEspacio, sugerirOpcion, dibujoMedidas } from '../lib/medidas.mjs';
 import { cotizarEnvio } from '../lib/envio.mjs';
 import { validarConsulta, FOTO_MAX_BYTES } from '../lib/consulta.mjs';
+import { crearCarrito } from '../lib/carrito.mjs';
 
 function el(tag, clase, texto) {
   const e = document.createElement(tag);
@@ -16,8 +17,13 @@ function el(tag, clase, texto) {
 const cuerpos = (n) => (n === 1 ? '1 cuerpo' : `${n} cuerpos`);
 const MOTIVOS = { ancho: 'ancho', profundidad: 'profundidad', puerta: 'puerta' };
 
-// Task 9 conecta el carrito
-export function alAgregar(seleccion) { return seleccion; }
+// Agrega la combinación elegida al carrito (localStorage) y devuelve el ítem agregado.
+export function alAgregar(seleccion, storage = globalThis.localStorage) {
+  const item = { modeloSlug: seleccion.modeloSlug, opcionId: seleccion.opcionId, telaId: seleccion.telaId,
+    orientacion: seleccion.orientacion ?? null, cantidad: 1 };
+  crearCarrito(storage).agregar(item);
+  return item;
+}
 
 function disponible(modelo, opcionId, telaId) {
   try { precioCombinacion(modelo, { opcionId, telaId }); return true; } catch { return false; }
@@ -131,6 +137,7 @@ export async function iniciar() {
   const dibujo = el('div', 'ficha__dibujo'); dibujo.dataset.dibujo = '';
   const aviso = el('p', 'ficha__aviso'); aviso.dataset.aviso = ''; aviso.setAttribute('role', 'alert');
   const agregar = el('button', 'boton', 'Agregar al carrito'); agregar.type = 'button';
+  const agregado = el('p', 'ficha__agregado'); agregado.dataset.agregado = ''; agregado.setAttribute('role', 'status'); agregado.hidden = true;
   const consulta = el('a', 'boton boton--claro', 'Consultar por WhatsApp');
   consulta.dataset.whatsappFicha = ''; consulta.target = '_blank'; consulta.rel = 'noopener';
   const plazo = el('p', 'ficha__plazo', `Fabricación a pedido: ${modelo.plazoDias} días.`);
@@ -168,7 +175,7 @@ export async function iniciar() {
 
   info.append(titulo);
   if (desc) info.append(desc);
-  info.append(bloquePrecio, selectores, medidas, dibujo, aviso, agregar, consulta, plazo);
+  info.append(bloquePrecio, selectores, medidas, dibujo, aviso, agregar, agregado, consulta, plazo);
   if (modelo.aMedida) {
     const a = el('a', 'ficha__medida', 'Pedilo a medida');
     a.href = '#a-medida';
@@ -342,7 +349,9 @@ export async function iniciar() {
       return;
     }
     aviso.textContent = '';
-    alAgregar({ modeloId: modelo.id, slug: modelo.slug, opcionId: sel.opcionId, telaId: sel.telaId, orientacion: sel.ori });
+    alAgregar({ modeloSlug: modelo.slug, opcionId: sel.opcionId, telaId: sel.telaId, orientacion: sel.ori });
+    agregado.replaceChildren(document.createTextNode('Agregado al carrito. '), Object.assign(el('a', null, 'Ver carrito'), { href: 'carrito.html' }));
+    agregado.hidden = false;
   });
 
   pintar();

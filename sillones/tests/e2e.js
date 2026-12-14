@@ -223,6 +223,87 @@ function puertoAbierto(port) {
     await p.goto(BASE + 'producto.html?m=sofa-roma&demo=1');
     await p.waitForSelector('[data-precio]');
     check('Ficha: sin scroll horizontal', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+    // Compra demo
+    seccion('Compra demo');
+    errs = [];
+    await p.goto(BASE + 'carrito.html?demo=1');
+    await p.evaluate(() => localStorage.clear());
+    await p.goto(BASE + 'producto.html?m=sofa-roma&o=o3&t=pana&demo=1');
+    await p.waitForSelector('[data-precio]');
+    await p.getByRole('button', { name: 'Agregar al carrito' }).click();
+    await p.waitForSelector('[data-agregado]');
+    check('Compra: confirmación con Ver carrito', (await p.locator('[data-agregado]').innerText()).includes('Ver carrito'));
+    check('Compra: contador del header en 1', (await p.locator('[data-carrito-contador]').first().innerText()).trim() === '1');
+    // carrito
+    await p.goto(BASE + 'carrito.html?demo=1');
+    await p.waitForSelector('[data-item]');
+    const fila = await p.locator('[data-item]').first().innerText();
+    check('Carrito: ítem con combinación y precio', fila.includes('Sofá Roma') && fila.includes('3 cuerpos') && fila.includes('Pana gris') && fila.includes('$895.000'), fila);
+    check('Carrito: contador 1 tras recargar', (await p.locator('[data-carrito-contador]').first().innerText()).trim() === '1');
+    await p.getByRole('button', { name: 'Más' }).click();
+    await p.waitForFunction(() => document.querySelector('[data-carrito-contador]').textContent.trim() === '2');
+    check('Carrito: stepper suma y actualiza contador', (await p.locator('[data-subtotal]').innerText()).includes('$1.790.000'));
+    await p.getByRole('button', { name: 'Menos' }).click();
+    await p.waitForFunction(() => document.querySelector('[data-carrito-contador]').textContent.trim() === '1');
+    // ítem de un producto despublicado en un carrito viejo
+    await p.evaluate(() => {
+      const l = JSON.parse(localStorage.getItem('dem-carrito-v1'));
+      l.push({ modeloSlug: 'modelo-oculto', opcionId: 'o1', telaId: 't1', orientacion: null, cantidad: 1 });
+      localStorage.setItem('dem-carrito-v1', JSON.stringify(l));
+    });
+    await p.goto(BASE + 'carrito.html?demo=1');
+    await p.waitForSelector('[data-item]');
+    check('Carrito: no disponible marcado', (await p.locator('[data-item]').nth(1).innerText()).includes('Ya no está disponible'));
+    check('Carrito: subtotal sin el no disponible', (await p.locator('[data-subtotal]').innerText()).includes('$895.000'));
+    check('Carrito: pagar bloqueado con no disponible', (await p.locator('[data-ir-pagar]').getAttribute('aria-disabled')) === 'true');
+    await p.locator('[data-item]').nth(1).getByRole('button', { name: 'Quitar' }).click();
+    await p.waitForFunction(() => document.querySelectorAll('[data-item]').length === 1);
+    check('Carrito: quitar deja 1 ítem', true);
+    check('Carrito: pagar habilitado', (await p.locator('[data-ir-pagar]').getAttribute('aria-disabled')) !== 'true');
+    await p.locator('[data-ir-pagar]').click();
+    await p.waitForSelector('form[data-checkout]');
+    check('Checkout: URL', p.url().includes('checkout.html'), p.url());
+    // validación
+    await p.getByRole('button', { name: 'Pagar' }).click();
+    check('Checkout: errores de contacto', (await p.locator('[data-error="nombre"]').innerText()).trim().length > 0 && (await p.locator('[data-error="email"]').innerText()).trim().length > 0);
+    // transferencia + domicilio
+    await p.locator('[name="medio"][value="transferencia"]').check({ force: true });
+    await p.locator('[name="cp"]').fill('C1425ABC');
+    await p.waitForFunction(() => document.querySelector('[data-resumen]').innerText.includes('$25.000'));
+    const res = await p.locator('[data-resumen]').innerText();
+    check('Checkout: subtotal', res.includes('$895.000'), res);
+    check('Checkout: descuento 10% solo sobre subtotal', res.includes('-$89.500'), res);
+    check('Checkout: total con descuento y envío', (await p.locator('[data-total]').innerText()).includes('$830.500'), await p.locator('[data-total]').innerText());
+    await p.locator('[name="medio"][value="tarjeta"]').check({ force: true });
+    check('Checkout: tarjeta muestra cuotas', (await p.locator('[data-checkout]').innerText()).includes('Hasta 6 cuotas sin interés'));
+    check('Checkout: tarjeta total sin descuento', (await p.locator('[data-total]').innerText()).includes('$920.000'));
+    await p.locator('[name="cp"]').fill('5000');
+    await p.waitForFunction(() => document.querySelector('[data-envio-estado]').innerText.includes('No llegamos'));
+    check('Checkout: fuera de zona deshabilita pagar', await p.getByRole('button', { name: 'Pagar' }).isDisabled());
+    check('Checkout: fuera de zona ofrece retiro', /retiro/i.test(await p.locator('[data-envio-estado]').innerText()));
+    await p.locator('[name="entrega"][value="retiro"]').check({ force: true });
+    check('Checkout: retiro envío $0 y dirección', (await p.locator('[data-resumen]').innerText()).includes('$0') && (await p.locator('[data-retiro-info]').innerText()).includes('[COMPLETAR: dirección de retiro]'));
+    check('Checkout: retiro habilita pagar', await p.getByRole('button', { name: 'Pagar' }).isEnabled());
+    await p.locator('[name="nombre"]').fill('Ana Pérez');
+    await p.locator('[name="email"]').fill('ana@example.com');
+    await p.locator('[name="telefono"]').fill('11 5555 6666');
+    await p.locator('[name="documento"]').fill('30123456');
+    await p.locator('[name="facturaA"]').check({ force: true });
+    await p.getByRole('button', { name: 'Pagar' }).click();
+    check('Checkout: factura A exige CUIT', (await p.locator('[data-error="cuit"]').innerText()).trim().length > 0 && (await p.locator('[data-error="condicionIva"]').innerText()).trim().length > 0);
+    check('Checkout: sin scroll horizontal', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+    await p.screenshot({ path: process.env.CAPTURA_CHECKOUT || '/tmp/checkout-390.png', fullPage: true });
+    await p.locator('[name="cuit"]').fill('20-12345678-6');
+    await p.locator('[name="condicionIva"]').selectOption({ index: 1 });
+    await p.getByRole('button', { name: 'Pagar' }).click();
+    await p.waitForURL(/gracias\.html\?demo=1/);
+    check('Gracias: modo demostración', (await p.locator('main').innerText()).includes('Modo demostración: no se cobró nada'));
+    check('Gracias: carrito vacío', (await p.evaluate(() => JSON.parse(localStorage.getItem('dem-carrito-v1') || '[]').length)) === 0);
+    check('Gracias: contador en 0', (await p.locator('[data-carrito-contador]').first().innerText()).trim() === '0');
+    await p.goto(BASE + 'carrito.html?demo=1');
+    check('Carrito vacío: mensaje', (await p.locator('main').innerText()).includes('Tu carrito está vacío'));
+    check('Compra: sin errores de consola', errs.length === 0, errs.join(' | '));
+
   } catch (e) {
     check('el recorrido no se cae', false, e.message);
   }

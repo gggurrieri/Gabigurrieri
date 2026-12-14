@@ -1,5 +1,6 @@
 // Layout común: header, footer con legales y botón de WhatsApp. Cada página lo llama primero.
 import { obtenerDatos } from './datos.mjs';
+import { crearCarrito, totalUnidades, CLAVE_CARRITO } from '../lib/carrito.mjs';
 
 const escapar = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -95,6 +96,16 @@ export async function montarLayout({ titulo } = {}) {
     const abierto = movil.classList.toggle('abierto');
     toggle.setAttribute('aria-expanded', String(abierto));
   });
+
+  // Contador del carrito: se actualiza con los cambios de esta pestaña y de otras.
+  const pintarContador = () => {
+    let n = 0;
+    try { n = totalUnidades(crearCarrito(globalThis.localStorage).items()); } catch { /* sin storage */ }
+    cabecera.querySelectorAll('[data-carrito-contador]').forEach((c) => { c.textContent = String(n); });
+  };
+  pintarContador();
+  window.addEventListener('carrito:cambio', pintarContador);
+  window.addEventListener('storage', (e) => { if (!e.key || e.key === CLAVE_CARRITO) pintarContador(); });
 
   const datos = await obtenerDatos();
   const config = await datos.obtenerConfig();
