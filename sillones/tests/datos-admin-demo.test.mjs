@@ -77,3 +77,45 @@ test('publicar exige condiciones; despublicar siempre', async () => {
   await datos.publicar('m-sofa-roma', true);
   assert.equal((await datos.obtenerModelo('m-sofa-roma')).publicado, true);
 });
+
+// ───────── fotos ─────────
+const blobWebp = (txt = 'x') => new Blob([txt], { type: 'image/webp' });
+test('fotos demo: la primera subida es portada, se listan, reordenan y borran', async () => {
+  const { storage, datos } = nuevo();
+  const m = await datos.guardarModelo(completo({ slug: 'con-fotos', nombre: 'Con fotos' }));
+  assert.deepEqual(await datos.listarFotos(m.id), []);
+  const a = await datos.subirFoto(m.id, blobWebp('a'), {});
+  const b = await datos.subirFoto(m.id, blobWebp('b'), { telaId: null });
+  assert.equal(a.esPortada, true);
+  assert.equal(b.esPortada, false);
+  assert.match(a.path, /^data:image\/webp;base64,/);
+  assert.equal(datos.urlFoto(a.path), a.path);
+  await datos.actualizarFotos(m.id, [
+    { id: b.id, orden: 0, esPortada: true, telaId: null },
+    { id: a.id, orden: 1, esPortada: false, telaId: null },
+  ]);
+  const l = await datos.listarFotos(m.id);
+  assert.deepEqual(l.map((x) => x.id), [b.id, a.id]);
+  assert.deepEqual(l.map((x) => x.esPortada), [true, false]);
+  assert.equal((await datos.obtenerModelo(m.id)).fotos.length, 2, 'obtenerModelo ve las fotos');
+  assert.ok(storage.getItem('dem-admin-v1').includes(b.id));
+  await datos.borrarFoto(b.id);
+  assert.deepEqual((await datos.listarFotos(m.id)).map((x) => x.id), [a.id]);
+});
+test('fotos demo: guardar el modelo no pierde las fotos y un modelo sin foto da error', async () => {
+  const { datos } = nuevo();
+  const m = await datos.guardarModelo(completo({ slug: 'otro', nombre: 'Otro' }));
+  await datos.subirFoto(m.id, blobWebp(), {});
+  await datos.guardarModelo({ ...(await datos.obtenerModelo(m.id)), nombre: 'Otro 2' });
+  assert.equal((await datos.listarFotos(m.id)).length, 1);
+  await assert.rejects(() => datos.subirFoto('no-existe', blobWebp(), {}), /no_encontrado/);
+});
+test('fotos demo: sin lugar en localStorage da sin_espacio', async () => {
+  const storage = memoria();
+  const datos = crearDatosAdminDemo(json, { storage });
+  const m = await datos.guardarModelo(completo({ slug: 'lleno', nombre: 'Lleno' }));
+  const setItem = storage.setItem;
+  storage.setItem = () => { throw new Error('QuotaExceededError'); };
+  await assert.rejects(() => datos.subirFoto(m.id, blobWebp(), {}), /sin_espacio/);
+  storage.setItem = setItem;
+});

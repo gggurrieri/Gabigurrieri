@@ -129,6 +129,75 @@ async function crearModeloYDuplicar(p, nombre) {
     await p.waitForSelector('h1:has-text("Productos")');
     check('la lista lo muestra Oculto', (await p.locator('tr', { hasText: 'Esquinero Roma' }).innerText()).includes('Oculto'));
 
+    seccion('Demo: fotos');
+    // Dos JPG de 4000×3000 generados en la propia página (uno naranja, otro azul).
+    const jpgs = await p.evaluate(async () => {
+      const hacer = (color) => {
+        const c = document.createElement('canvas'); c.width = 4000; c.height = 3000;
+        const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 4000, 3000);
+        g.fillStyle = '#fff'; g.fillRect(200, 200, 1200, 800);
+        return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+      };
+      return [hacer('#d2691e'), hacer('#1e69d2')];
+    });
+    await p.locator('tr', { hasText: 'Sillon Prueba (copia)' }).getByRole('link', { name: 'Editar' }).click();
+    await p.waitForSelector('h1:has-text("Sillon Prueba (copia)")');
+    check('Publicar sigue deshabilitado sin fotos', await p.getByRole('button', { name: 'Publicar' }).isDisabled());
+    await p.getByRole('link', { name: 'Cargar y ordenar fotos' }).click();
+    await p.waitForSelector('h1:has-text("Fotos")');
+    check('sin fotos al empezar', await p.locator('[data-foto]').count() === 0);
+    // Un archivo que no es imagen no frena a las demás.
+    await p.locator('input[type=file]').setInputFiles([
+      { name: 'foto-1.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpgs[0], 'base64') },
+      { name: 'nota.txt', mimeType: 'text/plain', buffer: Buffer.from('hola') },
+      { name: 'foto-2.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpgs[1], 'base64') },
+    ]);
+    await p.waitForSelector('[data-foto]:nth-of-type(2)');
+    check('quedan 2 fotos listadas', await p.locator('[data-foto]').count() === 2);
+    check('el archivo que no es imagen da un error claro', /nota\.txt.*no es una imagen/s.test(await p.locator('[role=alert]').innerText()));
+    const guardadas = await p.evaluate(() => {
+      const m = JSON.parse(localStorage.getItem('dem-admin-v1')).modelos.find((x) => x.slug === 'sillon-prueba-copia');
+      return m.fotos.map((f) => ({ path: f.path, esPortada: f.esPortada, orden: f.orden }));
+    });
+    check('hay 2 filas de fotos guardadas', guardadas.length === 2);
+    check('la guardada es webp', guardadas.every((f) => f.path.startsWith('data:image/webp')));
+    const medidas = await p.evaluate(async (paths) => Promise.all(paths.map((src) => new Promise((res) => {
+      const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.src = src;
+    }))), guardadas.map((f) => f.path));
+    check('mide como máximo 2000 px de lado, con la misma proporción', medidas.every(([w, hh]) => Math.max(w, hh) <= 2000 && Math.abs(w / hh - 4 / 3) < 0.01), JSON.stringify(medidas));
+    check('la primera es portada y la segunda no', guardadas[0].esPortada && !guardadas[1].esPortada);
+    await p.getByRole('button', { name: 'Marcar la foto 2 como portada' }).click();
+    await p.waitForSelector('[data-foto]:nth-of-type(2)[data-portada="true"]');
+    check('solo la segunda es portada', await p.locator('[data-portada="true"]').count() === 1);
+    // Orden con flechas
+    await p.getByRole('button', { name: 'Subir la foto 2' }).click();
+    await p.waitForSelector('[data-foto]:nth-of-type(1)[data-portada="true"]');
+    check('subir con la flecha cambia el orden (la portada pasa a ser la primera)', true);
+    check('la primera no se puede subir', await p.getByRole('button', { name: 'Subir la foto 1' }).isDisabled());
+    // Borrar: pide confirmación
+    dialogo = 'dismiss';
+    await p.getByRole('button', { name: 'Borrar la foto 2' }).click();
+    await p.waitForTimeout(200);
+    check('si cancela, no se borra', await p.locator('[data-foto]').count() === 2);
+    dialogo = 'accept';
+    // Publicar con foto y mirar el catálogo público
+    await p.getByRole('link', { name: 'Volver al producto' }).click();
+    await p.waitForSelector('h2:has-text("Opciones de cuerpos")');
+    check('el editor cuenta las fotos', /2 foto/.test(await p.locator('body').innerText()));
+    await p.getByRole('button', { name: 'Publicar' }).click();
+    await p.waitForSelector('text=Ya se ve en la tienda');
+    const portadaGuardada = await p.evaluate(() => {
+      const m = JSON.parse(localStorage.getItem('dem-admin-v1')).modelos.find((x) => x.slug === 'sillon-prueba-copia');
+      return m.fotos.find((f) => f.esPortada).path;
+    });
+    check('la portada es la foto azul (la 2.ª subida)', portadaGuardada === guardadas[1].path);
+    const pub = await ctx.newPage();
+    await pub.goto(BASE + 'productos.html?demo=1');
+    await pub.waitForSelector('[data-producto="sillon-prueba-copia"] img');
+    const srcPub = await pub.locator('[data-producto="sillon-prueba-copia"] img').getAttribute('src');
+    check('el catálogo público muestra esa portada', srcPub === guardadas[1].path);
+    await pub.close();
+
     if (process.env.CAPTURA_ADMIN) await p.screenshot({ path: process.env.CAPTURA_ADMIN, fullPage: true });
   } catch (e) {
     fail++; console.log('  ✗ excepción: ' + e.message);

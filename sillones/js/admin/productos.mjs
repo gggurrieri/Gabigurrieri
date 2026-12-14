@@ -308,7 +308,10 @@ export async function pantallaEditor(ctx, id) {
         contGrilla),
       h('section', { class: 'bloque' },
         h('h2', {}, 'Fotos'),
-        h('p', { class: 'ayuda' }, m.fotos?.length ? `Este producto tiene ${m.fotos.length} foto(s) cargada(s).` : 'Todavía no tiene fotos. La carga de fotos se hace desde su propia sección.')),
+        esNuevo
+          ? h('p', { class: 'ayuda' }, 'Guardá el producto para poder cargarle fotos.')
+          : h('p', { class: 'ayuda' }, m.fotos?.length ? `Este producto tiene ${m.fotos.length} foto(s) cargada(s).` : 'Todavía no tiene fotos.'),
+        esNuevo ? null : h('a', { class: 'btn', href: `#producto/${m.id}/fotos` }, 'Cargar y ordenar fotos')),
       mensaje,
       h('div', { class: 'barra-acciones' },
         h('button', { type: 'submit', class: 'btn btn--primario' }, 'Guardar'),

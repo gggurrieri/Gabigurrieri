@@ -71,6 +71,8 @@ create table public.fotos (
   constraint fotos_tela_id_fkey foreign key (tela_id) references public.telas (id) on delete set null
 );
 create index on public.fotos (modelo_id);
+-- Una sola portada por modelo (el panel apaga la vieja antes de encender la nueva).
+create unique index fotos_una_portada_por_modelo on public.fotos (modelo_id) where es_portada;
 
 create table public.zonas_envio (
   id uuid primary key default gen_random_uuid(),

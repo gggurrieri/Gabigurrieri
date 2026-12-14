@@ -1,7 +1,7 @@
 // Datos del panel contra Supabase (Auth con email y contraseña). Recibe un cliente supabase-js v2.
 // Las escrituras exigen que el usuario esté en la tabla `admins` (RLS: public.es_admin()).
 // Misma interfaz que datos-admin-demo.mjs.
-import { modeloDesdeFila, SELECT_MODELO } from '../../lib/filas.mjs';
+import { modeloDesdeFila, fotoDesdeFila, SELECT_MODELO } from '../../lib/filas.mjs';
 import { validarModelo, validarParaPublicar } from '../../lib/modelos-admin.mjs';
 
 function comprobar({ data, error }) {
@@ -73,6 +73,48 @@ export function crearDatosAdminSupabase(cliente) {
       const p = payloadGuardarModelo({ ...modelo, id: modelo.id ?? nuevoId() });
       comprobar(await cliente.rpc('guardar_modelo', { p }));
       return leer(p.modelo.id);
+    },
+    // ───── Fotos: archivo en el bucket `fotos` (modelos/<modeloId>/<uuid>.webp) + fila en public.fotos ─────
+    urlFoto: (path) => cliente.storage.from('fotos').getPublicUrl(path).data.publicUrl,
+    async listarFotos(modeloId) {
+      const filas = comprobar(await cliente.from('fotos').select('*').eq('modelo_id', modeloId).order('orden', { ascending: true }));
+      return filas.map(fotoDesdeFila);
+    },
+    async subirFoto(modeloId, blob, { telaId = null } = {}) {
+      const path = `modelos/${modeloId}/${nuevoId()}.webp`;
+      const { error } = await cliente.storage.from('fotos').upload(path, blob, { contentType: 'image/webp', upsert: false });
+      if (error) comprobar({ data: null, error });
+      try {
+        const previas = comprobar(await cliente.from('fotos').select('id,orden').eq('modelo_id', modeloId));
+        const orden = previas.reduce((mx, f) => Math.max(mx, f.orden + 1), 0);
+        const fila = comprobar(await cliente.from('fotos')
+          .insert({ modelo_id: modeloId, tela_id: telaId, path, orden, es_portada: previas.length === 0 })
+          .select('*').single());
+        return fotoDesdeFila(fila);
+      } catch (err) {
+        await cliente.storage.from('fotos').remove([path]);   // no dejar el archivo huérfano
+        throw err;
+      }
+    },
+    // Primero se apaga la portada vieja y después se enciende la nueva: el índice único
+    // fotos_una_portada_por_modelo nunca ve dos portadas a la vez.
+    async actualizarFotos(modeloId, cambios) {
+      const una = async (c) => {
+        const filas = comprobar(await cliente.from('fotos')
+          .update({ orden: c.orden, tela_id: c.telaId ?? null, es_portada: !!c.esPortada })
+          .eq('id', c.id).eq('modelo_id', modeloId).select('id'));
+        if (!filas?.length) throw new Error('sin_permiso');
+      };
+      for (const c of cambios.filter((x) => !x.esPortada)) await una(c);
+      for (const c of cambios.filter((x) => x.esPortada)) await una(c);
+    },
+    async borrarFoto(id) {
+      const fila = comprobar(await cliente.from('fotos').select('id,path').eq('id', id).maybeSingle());
+      if (!fila) return;
+      const { error } = await cliente.storage.from('fotos').remove([fila.path]);
+      if (error) comprobar({ data: null, error });
+      const borradas = comprobar(await cliente.from('fotos').delete().eq('id', id).select('id'));
+      if (!borradas?.length) throw new Error('sin_permiso');
     },
     async borrarModelo(id) {
       const borradas = comprobar(await cliente.from('modelos').delete().eq('id', id).select('id'));

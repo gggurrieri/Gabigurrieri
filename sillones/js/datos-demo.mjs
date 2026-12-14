@@ -9,7 +9,20 @@ export function crearDatosDemo(json, {
   baseFotos = new URL('../demo/fotos/', import.meta.url).href,
   storage = globalThis.localStorage,
 } = {}) {
-  const publicados = () => json.modelos.filter((m) => m.publicado);
+  // Si el panel demo (js/admin/datos-admin-demo.mjs) guardó cambios, el catálogo los muestra:
+  // un modelo editado reemplaza al del JSON (mismo id) y los creados en el panel se suman.
+  function modelos() {
+    let admin = [];
+    try {
+      const g = JSON.parse(storage?.getItem('dem-admin-v1') ?? 'null');
+      if (Array.isArray(g?.modelos)) admin = g.modelos;
+    } catch { /* se ignora: se usa el JSON */ }
+    if (!admin.length) return json.modelos;
+    const editados = new Map(admin.map((m) => [m.id, m]));
+    const base = json.modelos.map((m) => editados.get(m.id) ?? m);
+    return [...base, ...admin.filter((m) => !json.modelos.some((x) => x.id === m.id))];
+  }
+  const publicados = () => modelos().filter((m) => m.publicado);
   return {
     async listarModelos() {
       return copiar(publicados());
@@ -44,7 +57,7 @@ export function crearDatosDemo(json, {
       return { status: 200, cuerpo: { codigo, fueraDePlazo: false } };
     },
     urlFoto(path) {
-      return baseFotos + path;
+      return /^(data|blob):/.test(path) ? path : baseFotos + path;
     },
   };
 }

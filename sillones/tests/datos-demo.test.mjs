@@ -67,3 +67,16 @@ test('enviarConsulta rechaza consultas inválidas', async () => {
   const d = crearDatosDemo(json, { storage: { getItem: () => null, setItem() {} } });
   await assert.rejects(d.enviarConsulta({ nombre: '' }), /inválida/);
 });
+
+test('el catálogo demo muestra lo que se editó en el panel (dem-admin-v1), incluida la portada', async () => {
+  const m = new Map();
+  const storage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) };
+  const editado = structuredClone(json.modelos.find((x) => x.slug === 'sofa-roma'));
+  editado.fotos = [{ id: 'n1', path: 'data:image/webp;base64,AAAA', orden: 0, esPortada: true, telaId: null }];
+  m.set('dem-admin-v1', JSON.stringify({ modelos: [editado] }));
+  const d = crearDatosDemo(json, { storage });
+  const r = await d.obtenerModelo('sofa-roma');
+  assert.equal(r.fotos[0].path, 'data:image/webp;base64,AAAA');
+  assert.equal(d.urlFoto('data:image/webp;base64,AAAA'), 'data:image/webp;base64,AAAA');
+  assert.match(d.urlFoto('x.svg'), /demo\/fotos\/x\.svg$/);
+});

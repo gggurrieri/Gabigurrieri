@@ -2,6 +2,7 @@
 import { obtenerDatosAdmin } from './datos-admin.mjs';
 import { h, vaciar } from './dom.mjs';
 import { pantallaLista, pantallaEditor } from './productos.mjs';
+import { pantallaFotos } from './fotos.mjs';
 
 const MENSAJES = {
   credenciales: 'El email o la contraseña no son correctos.',
@@ -86,10 +87,12 @@ async function mostrarRuta() {
   vaciar(raiz).append(...partes, contenido);
   ctx.guardia = null;
   const m = ruta.match(/^producto\/([^/]+)$/);
+  const mf = ruta.match(/^producto\/([^/]+)\/fotos$/);
   // Contexto de esta pantalla: si ya hay otra más nueva, sus acciones sobre la guardia no cuentan.
   const ctxPantalla = { ...ctx, datos, raiz: contenido, ponerGuardia: (fn) => { if (token === rutaActual) ctx.guardia = fn; } };
   try {
-    if (m) await pantallaEditor(ctxPantalla, decodeURIComponent(m[1]));
+    if (mf) await pantallaFotos(ctxPantalla, decodeURIComponent(mf[1]));
+    else if (m) await pantallaEditor(ctxPantalla, decodeURIComponent(m[1]));
     else await pantallaLista(ctxPantalla);
   } catch (err) {
     if (token !== rutaActual) return;

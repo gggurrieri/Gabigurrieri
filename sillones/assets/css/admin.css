@@ -68,3 +68,17 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--tinta); }
 .barra-acciones { display: flex; gap: 12px; flex-wrap: wrap; position: sticky; bottom: 0; background: var(--fondo); padding: 12px 0; }
 .faltas { margin: 0; padding-left: 20px; color: var(--gris); }
 @media (max-width: 640px) { h1 { font-size: 1.8rem; } .contenido { padding-inline: 12px; } }
+
+/* Fotos */
+.zona { border: 2px dashed #8d887e; padding: 20px; text-align: center; background: var(--fondo); margin-bottom: 12px; }
+.zona--sobre { border-color: var(--tinta); background: #efece6; }
+.zona__texto { display: grid; gap: 4px; font-weight: 600; cursor: pointer; margin-bottom: 8px; }
+.zona__input { max-width: 100%; }
+.subidas { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; font-size: .9rem; }
+.fotos { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.foto { border: 1px solid var(--linea); background: var(--papel); cursor: grab; display: grid; grid-template-rows: auto 1fr; }
+.foto[data-portada="true"] { border-color: var(--tinta); box-shadow: 0 0 0 2px var(--tinta); }
+.foto__img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #e8e5de; }
+.foto__datos { padding: 10px; display: grid; gap: 8px; }
+.foto__titulo { margin: 0; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.foto__botones { display: flex; gap: 6px; flex-wrap: wrap; }
