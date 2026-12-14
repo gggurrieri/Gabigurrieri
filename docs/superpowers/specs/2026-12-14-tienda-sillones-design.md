@@ -14,6 +14,12 @@ cobrando con tarjeta de crédito en cuotas.
 La dueña del proyecto es Analista de Producto en Nave Negocios. Nave es el medio de cobro elegido, y
 la tienda funciona además como caso de uso real del producto de Nave desde el lado del comercio.
 
+## Marca
+
+La tienda es para **DEM — Hogar, deco y confort**: mismo nombre y mismo logo (círculo con "DEM" y
+el dibujo de un sofá). El diseño visual parte de esa identidad: blanco/negro con tipografía serif
+para títulos, y la tienda debe verse como la evolución de la marca, no como otra.
+
 ## Objetivos
 
 - Catálogo de sillones con fotos subidas por el comercio desde un panel propio.
@@ -156,7 +162,6 @@ que permite la ficha de producto diferencial sin pagar una plataforma ni sumar u
 
 ## Pendientes (a confirmar con la usuaria)
 
-- Marca: ¿la tienda es para **DEM** (mismo nombre y logo) o para una marca nueva?
 - Cuenta de comercio en Nave y acceso a sus credenciales de API.
 - Dominio propio.
 
