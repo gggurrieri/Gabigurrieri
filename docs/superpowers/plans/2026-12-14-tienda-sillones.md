@@ -426,6 +426,7 @@ test('errores', () => {
     - Cuando pasa a `pagado`, manda email al cliente y aviso al comercio.
     - Siempre responde 200 a avisos válidos, así el proveedor no reintenta para siempre.
   - `GET estado-pedido?numero=&token=` → `{ estado, total, medio }`. Si el token no coincide: 404.
+  - `GET estado-pedido?salud=1` → `{ entorno, pagosModo }` (sin datos de pedidos), para la verificación de publicación de Task 17.
   - `email.mjs`: `enviarEmail({ para, asunto, html }) -> Promise<void>`. Fuera de producción solo hace `console.log`. En producción usa el proveedor que defina quien construya, con la clave en los secretos.
   - `gracias.html?numero=&token=` consulta `estado-pedido` cada 3 s durante 60 s como máximo. Según el resultado muestra:
     - `pagado`: "¡Pago aprobado! Pedido #N".
@@ -480,6 +481,7 @@ test('errores', () => {
   - `duplicarModelo(modelo) -> Modelo`: sin `id`, con `nombre + ' (copia)'`, `slug + '-copia'` y `publicado: false`. Copia opciones y telas; las fotos no.
   - Login con email y contraseña de Supabase Auth. Los usuarios los crea a mano quien administra Supabase. Sin sesión, solo se ve el login.
   - Rutas: `#productos` (lista con buscador y estado publicado/oculto), `#producto/<id>` (formulario de datos generales, opciones de cuerpos en tabla editable, telas, combinaciones a desactivar, orientación y a medida sí/no) y `#producto/nuevo`.
+  - Todo se vende "a pedido" con el `plazoDias` del modelo. El stock por combinación queda fuera de esta versión (el spec lo deja opcional).
   - Guardar muestra "Guardado ✓". Si se sale con cambios sin guardar, pide confirmación.
 - [ ] **Step 1: Pruebas que fallan** — `slugify` con el ejemplo; `validarParaPublicar({ ...sofaRoma, fotos: [] })` incluye `'sin_foto'`; `duplicarModelo(sofaRoma)` tiene `publicado === false`, `slug === 'sofa-roma-copia'` y `fotos.length === 0`. e2e-admin: login, crear un modelo, ver que Publicar está deshabilitado sin foto, duplicar.
 - [ ] **Step 2–4:** FAIL → implementar → PASS
@@ -545,7 +547,7 @@ test('errores', () => {
 **Interfaces:**
 - Produces: `node sillones/tools/verificar-publicacion.mjs` sale con código ≠ 0 si:
   - `config.js` está vacío (el sitio quedaría en demo);
-  - la función `crear-pago` de producción responde con `ENTORNO !== 'produccion'` o con `PAGOS_MODO !== 'nave'` (lo consulta en `GET estado-pedido?salud=1`, que devuelve `{ entorno, pagosModo }`; se suma a Task 11);
+  - la función `crear-pago` de producción responde con `ENTORNO !== 'produccion'` o con `PAGOS_MODO !== 'nave'` (lo consulta en `GET estado-pedido?salud=1`, que devuelve `{ entorno, pagosModo }`, definido en Task 11);
   - las páginas legales todavía tienen `[COMPLETAR`;
   - falta el QR de Data Fiscal.
 - `README.md`: cómo correr las pruebas y cómo publicar, lo aprendido de Nave y el checklist de salida.
