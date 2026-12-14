@@ -1,0 +1,339 @@
+// Ficha de producto: configurador (cuerpos, tela, orientación), precio, "¿entra?" y envío.
+// La URL refleja la combinación elegida: producto.html?m=<slug>&o=<opcion>&t=<tela>&ori=<izquierda|derecha>
+import { montarLayout } from './layout.mjs';
+import { precioCombinacion, precioDesde, precioTransferencia, textoCuotas, formatoPesos, porcentajeDescuento } from '../lib/precio.mjs';
+import { entraEnEspacio, sugerirOpcion, dibujoMedidas } from '../lib/medidas.mjs';
+import { cotizarEnvio } from '../lib/envio.mjs';
+
+function el(tag, clase, texto) {
+  const e = document.createElement(tag);
+  if (clase) e.className = clase;
+  if (texto != null) e.textContent = texto;
+  return e;
+}
+
+const cuerpos = (n) => (n === 1 ? '1 cuerpo' : `${n} cuerpos`);
+const MOTIVOS = { ancho: 'ancho', profundidad: 'profundidad', puerta: 'puerta' };
+
+// Task 9 conecta el carrito
+export function alAgregar(seleccion) { return seleccion; }
+
+function disponible(modelo, opcionId, telaId) {
+  try { precioCombinacion(modelo, { opcionId, telaId }); return true; } catch { return false; }
+}
+
+// Combinación inicial: la del precio "desde".
+function combinacionDesde(modelo) {
+  const desde = precioDesde(modelo);
+  for (const o of modelo.opciones) {
+    for (const t of modelo.telas) {
+      if (disponible(modelo, o.id, t.id) && precioCombinacion(modelo, { opcionId: o.id, telaId: t.id }).precio === desde) {
+        return { opcionId: o.id, telaId: t.id };
+      }
+    }
+  }
+  return null;
+}
+
+function seleccionInicial(modelo, params) {
+  const base = combinacionDesde(modelo);
+  const o = params.get('o');
+  const t = params.get('t');
+  let sel = base;
+  if (o && t && disponible(modelo, o, t)) sel = { opcionId: o, telaId: t };
+  const ori = params.get('ori');
+  return { ...sel, ori: modelo.tieneOrientacion && (ori === 'izquierda' || ori === 'derecha') ? ori : null };
+}
+
+// Fotos de la tela elegida primero, después las generales; si no hay, la portada.
+function fotosDe(modelo, telaId) {
+  const todas = [...(modelo.fotos ?? [])].sort((a, b) => a.orden - b.orden);
+  const lista = [...todas.filter((f) => f.telaId === telaId), ...todas.filter((f) => !f.telaId)];
+  if (lista.length) return lista;
+  const portada = todas.find((f) => f.esPortada) ?? todas[0];
+  return portada ? [portada] : [];
+}
+
+function noDisponible() {
+  const cont = document.getElementById('ficha');
+  const d = el('div', 'ficha-vacia');
+  d.dataset.noDisponible = '';
+  d.append(el('h1', null, 'Este sillón ya no está disponible'));
+  const a = el('a', 'boton', 'Ver el catálogo');
+  a.href = `productos.html${location.search.includes('demo=1') ? '?demo=1' : ''}`;
+  d.append(a);
+  cont.replaceChildren(d);
+}
+
+function radioGrupo({ nombre, legend, items, valor, alCambiar }) {
+  const fs = el('fieldset', 'grupo');
+  fs.append(el('legend', 'grupo__titulo', legend));
+  const fila = el('div', 'grupo__fila');
+  for (const it of items) {
+    const label = el('label', 'opcion-radio');
+    const input = document.createElement('input');
+    input.type = 'radio'; input.name = nombre; input.value = it.valor;
+    input.checked = it.valor === valor;
+    input.disabled = !!it.deshabilitado;
+    input.addEventListener('change', () => alCambiar(it.valor));
+    label.append(input);
+    if (it.color) {
+      const m = el('span', 'opcion-radio__muestra');
+      m.style.background = it.color;
+      m.setAttribute('aria-hidden', 'true');
+      label.append(m);
+    }
+    label.append(el('span', null, it.texto));
+    if (it.extra) label.append(el('small', null, it.extra));
+    fila.append(label);
+  }
+  fs.append(fila);
+  return fs;
+}
+
+export async function iniciar() {
+  const { datos, config } = await montarLayout({ titulo: 'Producto' });
+  const params = new URLSearchParams(location.search);
+  const modelo = await datos.obtenerModelo(params.get('m') ?? '');
+  if (!modelo || !combinacionDesde(modelo)) { noDisponible(); return; }
+  const zonas = await datos.listarZonas();
+  document.title = `${modelo.nombre} — DEM Hogar, deco y confort`;
+
+  const sel = seleccionInicial(modelo, params);
+  let espacio = null;
+  const cont = document.getElementById('ficha');
+
+  const opcionesActivas = modelo.opciones.filter((o) => o.activo);
+  const telasActivas = modelo.telas.filter((t) => t.activo);
+
+  // Estructura fija; cada cambio repinta solo las partes que dependen de la selección.
+  const galeria = el('div', 'ficha__galeria');
+  const foto = el('div', 'ficha__foto');
+  const miniaturas = el('div', 'ficha__miniaturas');
+  galeria.append(foto, miniaturas);
+
+  const info = el('div', 'ficha__info');
+  const titulo = el('h1', null, modelo.nombre);
+  const desc = modelo.descripcion ? el('p', 'ficha__desc', modelo.descripcion) : null;
+  const bloquePrecio = el('div', 'ficha__precio'); bloquePrecio.dataset.bloquePrecio = '';
+  const selectores = el('div', 'ficha__selectores');
+  const medidas = el('p', 'ficha__medidas');
+  const dibujo = el('div', 'ficha__dibujo'); dibujo.dataset.dibujo = '';
+  const aviso = el('p', 'ficha__aviso'); aviso.dataset.aviso = ''; aviso.setAttribute('role', 'alert');
+  const agregar = el('button', 'boton', 'Agregar al carrito'); agregar.type = 'button';
+  const consulta = el('a', 'boton boton--claro', 'Consultar por WhatsApp');
+  consulta.dataset.whatsappFicha = ''; consulta.target = '_blank'; consulta.rel = 'noopener';
+  const plazo = el('p', 'ficha__plazo', `Fabricación a pedido: ${modelo.plazoDias} días.`);
+
+  // ¿Entra en mi living?
+  const entraSec = el('section', 'ficha__bloque');
+  entraSec.append(el('h2', null, '¿Entra en mi living?'));
+  const formEntra = el('form', 'ficha__form');
+  const campo = (nombre, etiqueta, req) => {
+    const l = el('label', null, etiqueta);
+    const i = document.createElement('input');
+    i.name = nombre; i.type = 'number'; i.inputMode = 'numeric'; i.min = '1'; i.step = '1';
+    if (req) i.required = true;
+    l.append(i);
+    return l;
+  };
+  const botonEntra = el('button', 'boton boton--claro', '¿Entra?'); botonEntra.type = 'submit';
+  formEntra.append(campo('espacio-ancho', 'Ancho (cm)', true), campo('espacio-profundidad', 'Profundidad (cm)', true),
+    campo('espacio-puerta', 'Puerta (cm, opcional)', false), botonEntra);
+  const resultadoEntra = el('div', 'ficha__resultado'); resultadoEntra.dataset.entra = ''; resultadoEntra.setAttribute('aria-live', 'polite');
+  entraSec.append(formEntra, resultadoEntra);
+
+  // Envío
+  const envioSec = el('section', 'ficha__bloque');
+  envioSec.append(el('h2', null, 'Envío'));
+  const formEnvio = el('form', 'ficha__form');
+  const lcp = el('label', null, 'Código postal');
+  const icp = document.createElement('input');
+  icp.name = 'cp'; icp.type = 'text'; icp.autocomplete = 'postal-code'; icp.maxLength = 8;
+  lcp.append(icp);
+  const botonEnvio = el('button', 'boton boton--claro', 'Calcular envío'); botonEnvio.type = 'submit';
+  formEnvio.append(lcp, botonEnvio);
+  const resultadoEnvio = el('div', 'ficha__resultado'); resultadoEnvio.dataset.envio = ''; resultadoEnvio.setAttribute('aria-live', 'polite');
+  envioSec.append(formEnvio, resultadoEnvio);
+
+  info.append(titulo);
+  if (desc) info.append(desc);
+  info.append(bloquePrecio, selectores, medidas, dibujo, aviso, agregar, consulta, plazo);
+  if (modelo.aMedida) {
+    const a = el('a', 'ficha__medida', 'Pedilo a medida');
+    a.href = '#a-medida';
+    info.append(a);
+  }
+  info.append(entraSec, envioSec);
+  const caja = el('div', 'ficha');
+  caja.append(galeria, info);
+  cont.replaceChildren(caja);
+
+  const opcionActual = () => modelo.opciones.find((o) => o.id === sel.opcionId);
+  const telaActual = () => modelo.telas.find((t) => t.id === sel.telaId);
+  const urlFicha = () => location.href;
+
+  function textoConsulta() {
+    const partes = [modelo.nombre, cuerpos(opcionActual().cuerpos), telaActual().nombre];
+    if (sel.ori) partes.push(sel.ori);
+    return `Hola! Me interesa ${partes.join(' – ')} (${urlFicha()})`;
+  }
+  const linkWa = (texto) => `https://wa.me/${String(config.whatsapp ?? '').replace(/\D/g, '')}?text=${encodeURIComponent(texto)}`;
+
+  function pintarGaleria() {
+    const fotos = fotosDe(modelo, sel.telaId);
+    foto.replaceChildren();
+    miniaturas.replaceChildren();
+    if (!fotos.length) return;
+    const img = document.createElement('img');
+    img.dataset.fotoPrincipal = '';
+    img.src = datos.urlFoto(fotos[0].path);
+    img.alt = `${modelo.nombre} en ${telaActual().nombre}`;
+    foto.append(img);
+    if (fotos.length > 1) {
+      for (const f of fotos) {
+        const b = el('button', 'ficha__mini'); b.type = 'button';
+        b.setAttribute('aria-label', 'Ver foto');
+        const m = document.createElement('img');
+        m.src = datos.urlFoto(f.path); m.alt = '';
+        b.append(m);
+        b.addEventListener('click', () => { img.src = datos.urlFoto(f.path); });
+        miniaturas.append(b);
+      }
+    }
+  }
+
+  function pintarPrecio() {
+    const c = precioCombinacion(modelo, { opcionId: sel.opcionId, telaId: sel.telaId });
+    const nodos = [];
+    const linea = el('p', 'ficha__precio-linea');
+    const p = el('strong', 'ficha__precio-valor', formatoPesos(c.precio)); p.dataset.precio = '';
+    linea.append(p);
+    if (c.precioAnterior && c.precioAnterior > c.precio) {
+      linea.append(' ', el('s', 'ficha__precio-anterior', formatoPesos(c.precioAnterior)),
+        ' ', el('span', 'tarjeta__badge ficha__badge', `${porcentajeDescuento(c.precio, c.precioAnterior)}% OFF`));
+    }
+    nodos.push(linea);
+    const cuotas = textoCuotas(config.cuotas_sin_interes ?? 0);
+    if (cuotas) nodos.push(el('p', 'ficha__extra', cuotas));
+    if (config.descuento_transferencia_pct > 0) {
+      nodos.push(el('p', 'ficha__extra', `${formatoPesos(precioTransferencia(c.precio, config.descuento_transferencia_pct))} por transferencia`));
+    }
+    bloquePrecio.replaceChildren(...nodos);
+  }
+
+  function pintarSelectores() {
+    const grupos = [];
+    if (opcionesActivas.length > 1) {
+      grupos.push(radioGrupo({
+        nombre: 'opcion', legend: 'Cuerpos', valor: sel.opcionId,
+        items: opcionesActivas.map((o) => ({ valor: o.id, texto: cuerpos(o.cuerpos), extra: `${o.ancho} cm`, deshabilitado: !disponible(modelo, o.id, sel.telaId) })),
+        alCambiar: (v) => cambiar({ opcionId: v }),
+      }));
+    }
+    if (telasActivas.length > 1) {
+      grupos.push(radioGrupo({
+        nombre: 'tela', legend: 'Tela', valor: sel.telaId,
+        items: telasActivas.map((t) => ({ valor: t.id, texto: t.nombre, color: t.colorHex, deshabilitado: !disponible(modelo, sel.opcionId, t.id) })),
+        alCambiar: (v) => cambiar({ telaId: v }),
+      }));
+    }
+    if (modelo.tieneOrientacion) {
+      grupos.push(radioGrupo({
+        nombre: 'ori', legend: 'Orientación', valor: sel.ori,
+        items: [{ valor: 'izquierda', texto: 'Izquierda' }, { valor: 'derecha', texto: 'Derecha' }],
+        alCambiar: (v) => cambiar({ ori: v }),
+      }));
+    }
+    selectores.replaceChildren(...grupos);
+  }
+
+  function pintarMedidas() {
+    const o = opcionActual();
+    medidas.textContent = `Medidas: ${o.ancho} cm de ancho × ${o.profundidad} cm de profundidad × ${o.alto} cm de alto` +
+      (o.chaise ? ` · chaise ${o.chaise} cm` : '');
+    dibujo.innerHTML = dibujoMedidas(o, sel.ori); // SVG armado por nuestro código solo con números
+  }
+
+  function pintarEntra() {
+    resultadoEntra.replaceChildren();
+    if (!espacio) return;
+    const r = entraEnEspacio(opcionActual(), espacio);
+    if (r.entra) { resultadoEntra.append(el('p', 'ficha__ok', 'Entra ✓')); return; }
+    resultadoEntra.append(el('p', 'ficha__no', `No entra: falta espacio de ${MOTIVOS[r.motivo] ?? r.motivo}`));
+    const otra = sugerirOpcion(modelo, espacio);
+    if (otra && otra !== sel.opcionId) {
+      const n = modelo.opciones.find((o) => o.id === otra).cuerpos;
+      resultadoEntra.append(el('p', null, `Probá con ${cuerpos(n)}`));
+    }
+    if (modelo.aMedida) {
+      const a = el('a', null, 'Pedilo a medida'); a.href = '#a-medida';
+      resultadoEntra.append(el('p', null), a);
+    }
+  }
+
+  function actualizarUrl() {
+    const q = new URLSearchParams(location.search);
+    q.set('o', sel.opcionId); q.set('t', sel.telaId);
+    if (sel.ori) q.set('ori', sel.ori); else q.delete('ori');
+    history.replaceState(null, '', `${location.pathname}?${q}`);
+  }
+
+  function pintar() {
+    actualizarUrl();
+    pintarGaleria(); pintarPrecio(); pintarSelectores(); pintarMedidas(); pintarEntra();
+    consulta.href = linkWa(textoConsulta());
+  }
+
+  function cambiar(parcial) {
+    Object.assign(sel, parcial);
+    if (sel.ori) aviso.textContent = '';
+    pintar();
+    // el foco se pierde al repintar los selectores: lo devolvemos al radio elegido
+    const grupo = Object.keys(parcial)[0];
+    const nombre = { opcionId: 'opcion', telaId: 'tela', ori: 'ori' }[grupo];
+    selectores.querySelector(`input[name="${nombre}"]:checked`)?.focus();
+    if (resultadoEnvio.dataset.cp) mostrarEnvio(resultadoEnvio.dataset.cp);
+  }
+
+  function mostrarEnvio(texto) {
+    resultadoEnvio.dataset.cp = texto;
+    const r = cotizarEnvio(texto, zonas);
+    resultadoEnvio.replaceChildren();
+    if (r.tipo === 'cp_invalido') {
+      resultadoEnvio.append(el('p', 'ficha__no', 'Revisá el código postal'));
+    } else if (r.tipo === 'zona') {
+      resultadoEnvio.append(el('p', 'ficha__ok',
+        `Envío ${formatoPesos(r.zona.costo)} · llega en ${r.zona.plazoDias} días hábiles + fabricación (${modelo.plazoDias} días)`));
+    } else {
+      resultadoEnvio.append(el('p', 'ficha__no', 'No llegamos a ese código postal con envío propio'));
+      if (config.retiro_habilitado) {
+        resultadoEnvio.append(el('p', null, `Podés retirar por ${config.retiro_direccion}`));
+      }
+      const wa = el('a', 'boton boton--claro', 'Consultar envío por WhatsApp');
+      wa.href = linkWa(`Hola! Quiero consultar el envío de ${modelo.nombre} al código postal ${texto.trim()} (${urlFicha()})`);
+      wa.target = '_blank'; wa.rel = 'noopener';
+      resultadoEnvio.append(wa);
+    }
+  }
+
+  formEntra.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const n = (k) => Number(formEntra.elements[k].value);
+    espacio = { ancho: n('espacio-ancho'), profundidad: n('espacio-profundidad') };
+    if (formEntra.elements['espacio-puerta'].value !== '') espacio.puerta = n('espacio-puerta');
+    pintarEntra();
+  });
+  formEnvio.addEventListener('submit', (e) => { e.preventDefault(); mostrarEnvio(icp.value); });
+
+  agregar.addEventListener('click', () => {
+    if (modelo.tieneOrientacion && !sel.ori) {
+      aviso.textContent = 'Elegí la orientación';
+      return;
+    }
+    aviso.textContent = '';
+    alAgregar({ modeloId: modelo.id, slug: modelo.slug, opcionId: sel.opcionId, telaId: sel.telaId, orientacion: sel.ori });
+  });
+
+  pintar();
+}

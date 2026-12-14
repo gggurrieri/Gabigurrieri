@@ -115,6 +115,79 @@ function puertoAbierto(port) {
     check('Catálogo: limpiar filtros', !p.url().includes('precioMin') && (await p.locator('[data-producto]').count()) === total, p.url());
     check('Catálogo: sin errores', errs.length === 0, errs.join(' | '));
     check('Catálogo: sin scroll horizontal', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+
+    /* ---------- Ficha ---------- */
+    seccion('Ficha');
+    errs = [];
+    await p.goto(BASE + 'producto.html?m=sofa-roma&demo=1');
+    await p.waitForSelector('[data-precio]');
+    check('Ficha: precio inicial = desde $720.000', (await p.locator('[data-precio]').innerText()).includes('$720.000'));
+    check('Ficha: título', (await p.locator('h1').innerText()).includes('Sofá Roma'));
+    check('Ficha: sin selector de orientación', (await p.locator('[name="ori"]').count()) === 0);
+    await p.getByLabel('3 cuerpos').check({ force: true });
+    await p.getByLabel('Símil cuero negro', { exact: false }).check({ force: true });
+    check('Ficha: 3 cuerpos + cuero = $975.000', (await p.locator('[data-precio]').innerText()).includes('$975.000'), await p.locator('[data-precio]').innerText());
+    check('Ficha: URL o=o3&t=cuero', /o=o3/.test(p.url()) && /t=cuero/.test(p.url()) && p.url().includes('demo=1') && p.url().includes('m=sofa-roma'), p.url());
+    check('Ficha: cuotas', /Hasta 6 cuotas sin interés/.test(await p.locator('[data-bloque-precio]').innerText()));
+    check('Ficha: transferencia', /\$877\.500 por transferencia/.test(await p.locator('[data-bloque-precio]').innerText()));
+    check('Ficha: foto de la tela cuero primero', ((await p.locator('[data-foto-principal]').getAttribute('src')) || '').includes('sofa-roma-cuero'));
+    check('Ficha: dibujo de medidas', (await p.locator('[data-dibujo] svg').count()) === 1);
+    check('Ficha: radios con objetivo táctil >= 44px', await p.locator('.opcion-radio').evaluateAll(e => e.every(x => x.getBoundingClientRect().height >= 44)));
+    // URL compartida
+    await p.goto(BASE + 'producto.html?m=sofa-roma&o=o3&t=cuero&demo=1');
+    await p.waitForSelector('[data-precio]');
+    check('Ficha: URL compartida restaura combinación', (await p.locator('[data-precio]').innerText()).includes('$975.000'));
+    await p.goto(BASE + 'producto.html?m=sofa-roma&o=xx&t=yy&demo=1');
+    await p.waitForSelector('[data-precio]');
+    check('Ficha: URL inválida vuelve al default', (await p.locator('[data-precio]').innerText()).includes('$720.000'));
+    // ¿Entra?
+    await p.goto(BASE + 'producto.html?m=sofa-roma&o=o3&t=pana&demo=1');
+    await p.waitForSelector('[data-precio]');
+    await p.locator('[name="espacio-ancho"]').fill('204');
+    await p.locator('[name="espacio-profundidad"]').fill('95');
+    await p.getByRole('button', { name: '¿Entra?' }).click();
+    const ent = await p.locator('[data-entra]').innerText();
+    check('Ficha: No entra', ent.includes('No entra: falta espacio de ancho'), ent);
+    check('Ficha: Probá con 2 cuerpos', ent.includes('Probá con 2 cuerpos'), ent);
+    await p.locator('[name="espacio-ancho"]').fill('300');
+    await p.getByRole('button', { name: '¿Entra?' }).click();
+    check('Ficha: Entra ✓', (await p.locator('[data-entra]').innerText()).includes('Entra ✓'));
+    // Envío
+    await p.locator('[name="cp"]').fill('C1425ABC');
+    await p.getByRole('button', { name: 'Calcular envío' }).click();
+    const env = await p.locator('[data-envio]').innerText();
+    check('Ficha: CPA C1425ABC → $25.000', env.includes('$25.000') && /3 días hábiles/.test(env) && /30 días/.test(env), env);
+    await p.locator('[name="cp"]').fill('5000');
+    await p.getByRole('button', { name: 'Calcular envío' }).click();
+    check('Ficha: CP 5000 fuera de zona', (await p.locator('[data-envio]').innerText()).includes('No llegamos a ese código postal con envío propio'));
+    const waf = await p.locator('[data-envio] a[href^="https://wa.me/"]').getAttribute('href').catch(() => null);
+    check('Ficha: fuera de zona con WhatsApp', !!waf, String(waf));
+    check('Ficha: fuera de zona ofrece retiro', /retiro/i.test(await p.locator('[data-envio]').innerText()));
+    await p.locator('[name="cp"]').fill('12');
+    await p.getByRole('button', { name: 'Calcular envío' }).click();
+    check('Ficha: CP inválido', (await p.locator('[data-envio]').innerText()).includes('Revisá el código postal'));
+    // WhatsApp de consulta
+    const wl = decodeURIComponent((await p.locator('[data-whatsapp-ficha]').getAttribute('href')) || '');
+    check('Ficha: WhatsApp texto', wl.includes('Hola! Me interesa Sofá Roma – 3 cuerpos – Pana gris (') && wl.includes('producto.html'), wl);
+    // Esquinero
+    await p.goto(BASE + 'producto.html?m=esquinero-roma&demo=1');
+    await p.waitForSelector('[data-precio]');
+    check('Ficha: esquinero 22% OFF', (await p.locator('[data-bloque-precio]').innerText()).includes('22% OFF'));
+    await p.getByRole('button', { name: 'Agregar al carrito' }).click();
+    check('Ficha: Elegí la orientación', (await p.locator('[data-aviso]').innerText()).includes('Elegí la orientación'));
+    await p.getByLabel('Izquierda').check({ force: true });
+    check('Ficha: URL con ori=izquierda', p.url().includes('ori=izquierda'), p.url());
+    check('Ficha: aviso se borra', (await p.locator('[data-aviso]').innerText()).trim() === '');
+    check('Ficha: dibujo con chaise izquierda', (await p.locator('[data-dibujo] svg').getAttribute('data-chaise')) === 'izquierda');
+    // No existe
+    await p.goto(BASE + 'producto.html?m=no-existe&demo=1');
+    await p.waitForSelector('[data-no-disponible]');
+    check('Ficha: modelo inexistente', (await p.locator('main').innerText()).includes('Este sillón ya no está disponible'));
+    check('Ficha: link al catálogo', (await p.locator('main a[href^="productos.html"]').count()) >= 1);
+    check('Ficha: sin errores', errs.length === 0, errs.join(' | '));
+    await p.goto(BASE + 'producto.html?m=sofa-roma&demo=1');
+    await p.waitForSelector('[data-precio]');
+    check('Ficha: sin scroll horizontal', !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
   } catch (e) {
     check('el recorrido no se cae', false, e.message);
   }
