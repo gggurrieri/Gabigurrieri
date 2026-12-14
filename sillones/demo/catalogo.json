@@ -1,0 +1,385 @@
+{
+  "modelos": [
+    {
+      "id": "m-sofa-roma",
+      "slug": "sofa-roma",
+      "nombre": "Sofá Roma",
+      "tipo": "sofa",
+      "material": "Pana",
+      "descripcion": "Sofá de líneas simples y asiento profundo.",
+      "plazoDias": 30,
+      "destacado": true,
+      "publicado": true,
+      "aMedida": false,
+      "tieneOrientacion": false,
+      "creadoEn": "2026-12-01T12:00:00Z",
+      "opciones": [
+        {
+          "id": "o2",
+          "cuerpos": 2,
+          "precio": 720000,
+          "precioAnterior": null,
+          "ancho": 160,
+          "profundidad": 90,
+          "alto": 85,
+          "altoAsiento": 45,
+          "chaise": null,
+          "activo": true
+        },
+        {
+          "id": "o3",
+          "cuerpos": 3,
+          "precio": 895000,
+          "precioAnterior": null,
+          "ancho": 200,
+          "profundidad": 90,
+          "alto": 85,
+          "altoAsiento": 45,
+          "chaise": null,
+          "activo": true
+        }
+      ],
+      "telas": [
+        {
+          "id": "pana",
+          "nombre": "Pana gris",
+          "colorHex": "#8a8a8a",
+          "recargo": 0,
+          "fotoPath": null,
+          "activo": true
+        },
+        {
+          "id": "cuero",
+          "nombre": "Símil cuero negro",
+          "colorHex": "#1a1a1a",
+          "recargo": 80000,
+          "fotoPath": null,
+          "activo": true
+        }
+      ],
+      "desactivadas": [],
+      "fotos": [
+        {
+          "id": "f1",
+          "path": "sofa-roma-pana.svg",
+          "orden": 0,
+          "esPortada": true,
+          "telaId": null
+        },
+        {
+          "id": "f2",
+          "path": "sofa-roma-cuero.svg",
+          "orden": 1,
+          "esPortada": false,
+          "telaId": "cuero"
+        }
+      ]
+    },
+    {
+      "id": "m-esquinero-roma",
+      "slug": "esquinero-roma",
+      "nombre": "Esquinero Roma",
+      "tipo": "esquinero",
+      "material": "Pana",
+      "descripcion": "Esquinero con chaise.",
+      "plazoDias": 40,
+      "destacado": false,
+      "publicado": true,
+      "aMedida": false,
+      "tieneOrientacion": true,
+      "creadoEn": "2026-12-02T12:00:00Z",
+      "opciones": [
+        {
+          "id": "e1",
+          "cuerpos": 3,
+          "precio": 1050000,
+          "precioAnterior": 1350000,
+          "ancho": 250,
+          "profundidad": 90,
+          "alto": 85,
+          "altoAsiento": 45,
+          "chaise": 160,
+          "activo": true
+        }
+      ],
+      "telas": [
+        {
+          "id": "pana",
+          "nombre": "Pana gris",
+          "colorHex": "#8a8a8a",
+          "recargo": 0,
+          "fotoPath": null,
+          "activo": true
+        }
+      ],
+      "desactivadas": [],
+      "fotos": [
+        {
+          "id": "f3",
+          "path": "esquinero-roma-pana.svg",
+          "orden": 0,
+          "esPortada": true,
+          "telaId": null
+        }
+      ]
+    },
+    {
+      "material": "Lino",
+      "plazoDias": 25,
+      "destacado": true,
+      "publicado": true,
+      "aMedida": false,
+      "tieneOrientacion": false,
+      "desactivadas": [],
+      "id": "m-sillon-nube",
+      "slug": "sillon-nube",
+      "nombre": "Sillón Nube",
+      "tipo": "sillon",
+      "descripcion": "Sillón individual, compacto y mullido.",
+      "creadoEn": "2026-12-03T12:00:00Z",
+      "opciones": [
+        {
+          "id": "n1",
+          "cuerpos": 1,
+          "precio": 420000,
+          "precioAnterior": null,
+          "ancho": 95,
+          "profundidad": 85,
+          "alto": 80,
+          "altoAsiento": 44,
+          "chaise": null,
+          "activo": true
+        }
+      ],
+      "telas": [
+        {
+          "id": "lino",
+          "nombre": "Lino natural",
+          "colorHex": "#d9cdb8",
+          "recargo": 0,
+          "fotoPath": null,
+          "activo": true
+        },
+        {
+          "id": "boucle",
+          "nombre": "Bouclé crema",
+          "colorHex": "#efe9dd",
+          "recargo": 45000,
+          "fotoPath": null,
+          "activo": true
+        }
+      ],
+      "fotos": [
+        {
+          "id": "f4",
+          "path": "sillon-nube-lino.svg",
+          "orden": 0,
+          "esPortada": true,
+          "telaId": null
+        },
+        {
+          "id": "f5",
+          "path": "sillon-nube-boucle.svg",
+          "orden": 1,
+          "esPortada": false,
+          "telaId": "boucle"
+        }
+      ]
+    },
+    {
+      "material": "Lino",
+      "plazoDias": 30,
+      "destacado": false,
+      "publicado": true,
+      "aMedida": false,
+      "tieneOrientacion": false,
+      "desactivadas": [
+        {
+          "opcionId": "l3",
+          "telaId": "verde"
+        }
+      ],
+      "id": "m-sofa-lino",
+      "slug": "sofa-lino",
+      "nombre": "Sofá Lino",
+      "tipo": "sofa",
+      "descripcion": "Sofá de dos cuerpos en lino, liviano y fresco.",
+      "creadoEn": "2026-12-04T12:00:00Z",
+      "opciones": [
+        {
+          "id": "l2",
+          "cuerpos": 2,
+          "precio": 640000,
+          "precioAnterior": null,
+          "ancho": 180,
+          "profundidad": 88,
+          "alto": 82,
+          "altoAsiento": 44,
+          "chaise": null,
+          "activo": true
+        },
+        {
+          "id": "l3",
+          "cuerpos": 3,
+          "precio": 790000,
+          "precioAnterior": 850000,
+          "ancho": 220,
+          "profundidad": 88,
+          "alto": 82,
+          "altoAsiento": 44,
+          "chaise": null,
+          "activo": true
+        }
+      ],
+      "telas": [
+        {
+          "id": "lino",
+          "nombre": "Lino natural",
+          "colorHex": "#c9bda5",
+          "recargo": 0,
+          "fotoPath": null,
+          "activo": true
+        },
+        {
+          "id": "verde",
+          "nombre": "Lino verde salvia",
+          "colorHex": "#6b7d6a",
+          "recargo": 30000,
+          "fotoPath": null,
+          "activo": true
+        }
+      ],
+      "fotos": [
+        {
+          "id": "f6",
+          "path": "sofa-lino-lino.svg",
+          "orden": 0,
+          "esPortada": true,
+          "telaId": null
+        },
+        {
+          "id": "f7",
+          "path": "sofa-lino-verde.svg",
+          "orden": 1,
+          "esPortada": false,
+          "telaId": "verde"
+        }
+      ]
+    },
+    {
+      "material": "Lino",
+      "plazoDias": 30,
+      "destacado": false,
+      "publicado": false,
+      "aMedida": false,
+      "tieneOrientacion": false,
+      "desactivadas": [],
+      "id": "m-oculto",
+      "slug": "modelo-oculto",
+      "nombre": "Modelo en preparación",
+      "tipo": "sofa",
+      "descripcion": "Todavía no se publica.",
+      "creadoEn": "2026-12-05T12:00:00Z",
+      "opciones": [
+        {
+          "id": "x2",
+          "cuerpos": 2,
+          "precio": 500000,
+          "precioAnterior": null,
+          "ancho": 170,
+          "profundidad": 85,
+          "alto": 80,
+          "altoAsiento": 44,
+          "chaise": null,
+          "activo": true
+        }
+      ],
+      "telas": [
+        {
+          "id": "gris",
+          "nombre": "Gris",
+          "colorHex": "#b0a4a0",
+          "recargo": 0,
+          "fotoPath": null,
+          "activo": true
+        }
+      ],
+      "fotos": [
+        {
+          "id": "f8",
+          "path": "modelo-oculto.svg",
+          "orden": 0,
+          "esPortada": true,
+          "telaId": null
+        }
+      ]
+    }
+  ],
+  "zonas": [
+    {
+      "id": "z1",
+      "nombre": "CABA",
+      "cpDesde": 1000,
+      "cpHasta": 1499,
+      "costo": 25000,
+      "plazoDias": 3
+    },
+    {
+      "id": "z2",
+      "nombre": "GBA",
+      "cpDesde": 1600,
+      "cpHasta": 1999,
+      "costo": 40000,
+      "plazoDias": 5
+    },
+    {
+      "id": "z3",
+      "nombre": "Rosario y alrededores",
+      "cpDesde": 2000,
+      "cpHasta": 2099,
+      "costo": 90000,
+      "plazoDias": 10
+    }
+  ],
+  "config": {
+    "descuento_transferencia_pct": 10,
+    "cuotas_sin_interes": 6,
+    "whatsapp": "5491100000000",
+    "retiro_habilitado": true,
+    "retiro_direccion": "[COMPLETAR: dirección de retiro]",
+    "cbu_alias": "[COMPLETAR: alias CBU]",
+    "contenido_inicio": {
+      "titulo": "Sillones y sofás hechos en Argentina",
+      "bajada": "Elegí modelo, tela y medidas. Fabricamos a pedido y llegamos a todo el Gran Buenos Aires."
+    },
+    "contenido_quienes_somos": "DEM — Hogar, deco y confort. Fabricamos sillones y sofás a pedido, con materiales seleccionados y entrega a domicilio. [COMPLETAR: historia de la marca]",
+    "preguntas": [
+      {
+        "pregunta": "¿Hacen envíos a todo el país?",
+        "respuesta": "Enviamos a CABA, Gran Buenos Aires y Rosario. Ingresá tu código postal en el carrito para ver el costo y el plazo. Si estás fuera de zona, escribinos por WhatsApp y lo resolvemos."
+      },
+      {
+        "pregunta": "¿Cuánto tarda en llegar mi pedido?",
+        "respuesta": "Fabricamos a pedido. El plazo de fabricación figura en cada producto y se suma al plazo de envío de tu zona."
+      },
+      {
+        "pregunta": "¿Qué garantía tienen los sillones?",
+        "respuesta": "Todos nuestros productos tienen garantía por defectos de fabricación. Los detalles están en la página de garantía."
+      },
+      {
+        "pregunta": "¿Cómo cuido la tela?",
+        "respuesta": "Aspirá con suavidad una vez por semana y limpiá las manchas enseguida con un paño húmedo, sin frotar. Evitá el sol directo y los productos con lavandina."
+      },
+      {
+        "pregunta": "¿Puedo cambiar o devolver mi compra?",
+        "respuesta": "Podés arrepentirte dentro de los 10 días de recibido el producto desde la página Botón de Arrepentimiento. Como fabricamos a pedido, los cambios por gusto o medidas especiales se evalúan caso por caso."
+      }
+    ],
+    "legales": {
+      "razonSocial": "[COMPLETAR: razón social]",
+      "cuit": "[COMPLETAR: CUIT]",
+      "dataFiscalUrl": "[COMPLETAR: URL de Data Fiscal]",
+      "dataFiscalQr": "[COMPLETAR: imagen QR de Data Fiscal]"
+    }
+  }
+}

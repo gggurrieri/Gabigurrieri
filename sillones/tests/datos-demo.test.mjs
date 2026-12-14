@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { crearDatosDemo } from '../js/datos-demo.mjs';
+import { precioDesde } from '../lib/precio.mjs';
+
+const json = JSON.parse(readFileSync(new URL('../demo/catalogo.json', import.meta.url), 'utf8'));
+const datos = crearDatosDemo(json);
+
+test('listarModelos devuelve solo publicados', async () => {
+  const modelos = await datos.listarModelos();
+  assert.ok(modelos.length >= 4);
+  assert.ok(modelos.every(m => m.publicado));
+  assert.ok(json.modelos.some(m => !m.publicado), 'el catálogo demo tiene un modelo oculto');
+  assert.ok(!modelos.some(m => m.slug === 'modelo-oculto'));
+});
+test('obtenerModelo trae opciones y telas', async () => {
+  const m = await datos.obtenerModelo('sofa-roma');
+  assert.equal(m.opciones.length, 2);
+  assert.equal(m.telas.length, 2);
+});
+test('obtenerModelo inexistente u oculto es null', async () => {
+  assert.equal(await datos.obtenerModelo('no-existe'), null);
+  assert.equal(await datos.obtenerModelo('modelo-oculto'), null);
+});
+test('cada modelo publicado pasa precioDesde', async () => {
+  for (const m of await datos.listarModelos()) {
+    assert.ok(Number.isInteger(precioDesde(m)), m.slug);
+  }
+});
+test('config y zonas', async () => {
+  const c = await datos.obtenerConfig();
+  assert.equal(c.descuento_transferencia_pct, 10);
+  assert.equal(c.cuotas_sin_interes, 6);
+  assert.ok(Array.isArray(c.preguntas) && c.preguntas.length >= 4);
+  const zonas = await datos.listarZonas();
+  assert.ok(zonas.length >= 3);
+  const orden = [...zonas].sort((a, b) => a.cpDesde - b.cpDesde);
+  for (let i = 1; i < orden.length; i++) assert.ok(orden[i].cpDesde > orden[i - 1].cpHasta, 'zonas sin solapar');
+});
+test('devuelve copias: mutar no afecta al catálogo', async () => {
+  const m = await datos.obtenerModelo('sofa-roma');
+  m.nombre = 'X';
+  assert.equal((await datos.obtenerModelo('sofa-roma')).nombre, 'Sofá Roma');
+});
+test('urlFoto y fotos existen', async () => {
+  assert.ok(datos.urlFoto('sofa-roma-pana.svg').endsWith('/demo/fotos/sofa-roma-pana.svg'));
+  for (const m of json.modelos) for (const f of m.fotos) {
+    assert.ok(existsSync(new URL('../demo/fotos/' + f.path, import.meta.url)), f.path);
+  }
+});

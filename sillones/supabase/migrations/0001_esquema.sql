@@ -1,0 +1,220 @@
+-- Tienda DEM: esquema inicial (Postgres 17 / Supabase).
+-- Montos en pesos enteros. El público (anon) solo lee el catálogo publicado;
+-- pedidos, eventos de pago, consultas y arrepentimientos los escriben las
+-- funciones del servidor con la service role (que saltea RLS).
+
+-- ───────── Catálogo ─────────
+create table public.modelos (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  nombre text not null,
+  tipo text not null check (tipo in ('sillon', 'sofa', 'esquinero', 'otro')),
+  material text not null default '',
+  descripcion text not null default '',
+  plazo_dias int not null default 30 check (plazo_dias >= 0),
+  destacado boolean not null default false,
+  publicado boolean not null default false,
+  a_medida boolean not null default false,
+  tiene_orientacion boolean not null default false,
+  creado_en timestamptz not null default now()
+);
+
+create table public.opciones_cuerpos (
+  id uuid primary key default gen_random_uuid(),
+  modelo_id uuid not null references public.modelos (id) on delete cascade,
+  cuerpos int not null check (cuerpos > 0),
+  precio int not null check (precio >= 0),
+  precio_anterior int check (precio_anterior is null or precio_anterior >= 0),
+  ancho int not null check (ancho > 0),
+  profundidad int not null check (profundidad > 0),
+  alto int not null check (alto > 0),
+  alto_asiento int check (alto_asiento is null or alto_asiento > 0),
+  chaise int check (chaise is null or chaise > 0),
+  activo boolean not null default true,
+  orden int not null default 0
+);
+create index on public.opciones_cuerpos (modelo_id);
+
+create table public.telas (
+  id uuid primary key default gen_random_uuid(),
+  modelo_id uuid not null references public.modelos (id) on delete cascade,
+  nombre text not null,
+  color_hex text not null default '#cccccc' check (color_hex ~ '^#[0-9a-fA-F]{6}$'),
+  recargo int not null default 0 check (recargo >= 0),
+  foto_path text,
+  activo boolean not null default true,
+  orden int not null default 0
+);
+create index on public.telas (modelo_id);
+
+create table public.combinaciones_desactivadas (
+  modelo_id uuid not null references public.modelos (id) on delete cascade,
+  opcion_id uuid not null references public.opciones_cuerpos (id) on delete cascade,
+  tela_id uuid not null references public.telas (id) on delete cascade,
+  primary key (opcion_id, tela_id)
+);
+create index on public.combinaciones_desactivadas (modelo_id);
+
+create table public.fotos (
+  id uuid primary key default gen_random_uuid(),
+  modelo_id uuid not null references public.modelos (id) on delete cascade,
+  path text not null,
+  orden int not null default 0,
+  es_portada boolean not null default false,
+  tela_id uuid references public.telas (id) on delete set null
+);
+create index on public.fotos (modelo_id);
+
+create table public.zonas_envio (
+  id uuid primary key default gen_random_uuid(),
+  nombre text not null,
+  cp_desde int not null check (cp_desde between 1000 and 9999),
+  cp_hasta int not null check (cp_hasta between 1000 and 9999),
+  costo int not null check (costo >= 0),
+  plazo_dias int not null default 0 check (plazo_dias >= 0),
+  check (cp_desde <= cp_hasta)
+);
+
+create table public.config (
+  clave text primary key,
+  valor jsonb not null
+);
+
+-- ───────── Pedidos y formularios (solo servidor / panel) ─────────
+create table public.pedidos (
+  id uuid primary key default gen_random_uuid(),
+  numero serial,
+  token_consulta text not null unique default replace(gen_random_uuid()::text, '-', ''),
+  estado text not null default 'pendiente_pago'
+    check (estado in ('pendiente_pago', 'pagado', 'en_fabricacion', 'enviado', 'entregado', 'cancelado', 'arrepentido')),
+  medio text not null check (medio in ('tarjeta', 'transferencia')),
+  cliente jsonb not null,
+  entrega jsonb not null,
+  items jsonb not null,
+  subtotal int not null check (subtotal >= 0),
+  envio int not null check (envio >= 0),
+  descuento int not null default 0 check (descuento >= 0),
+  total int not null check (total >= 0),
+  pago_ref text,
+  alerta text,
+  entregado_en timestamptz,
+  creado_en timestamptz not null default now(),
+  actualizado_en timestamptz not null default now()
+);
+create index on public.pedidos (estado);
+create index on public.pedidos (pago_ref);
+
+create or replace function public.tocar_actualizado_en() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.actualizado_en = now();
+  return new;
+end $$;
+create trigger pedidos_actualizado_en before update on public.pedidos
+  for each row execute function public.tocar_actualizado_en();
+
+create table public.eventos_pago (
+  id uuid primary key default gen_random_uuid(),
+  evento_id text not null unique,   -- idempotencia: un aviso se aplica una sola vez
+  pedido_id uuid references public.pedidos (id) on delete set null,
+  payload jsonb not null,
+  recibido_en timestamptz not null default now()
+);
+
+create table public.consultas (
+  id uuid primary key default gen_random_uuid(),
+  modelo_id uuid references public.modelos (id) on delete set null,
+  nombre text not null,
+  contacto text not null,
+  mensaje text not null default '',
+  medidas jsonb,
+  atendida boolean not null default false,
+  creado_en timestamptz not null default now()
+);
+
+create table public.arrepentimientos (
+  id uuid primary key default gen_random_uuid(),
+  pedido_id uuid references public.pedidos (id) on delete set null,
+  numero_pedido int,
+  nombre text not null,
+  contacto text not null,
+  motivo text not null default '',
+  atendido boolean not null default false,
+  creado_en timestamptz not null default now()
+);
+
+-- ───────── RLS ─────────
+alter table public.modelos enable row level security;
+alter table public.opciones_cuerpos enable row level security;
+alter table public.telas enable row level security;
+alter table public.combinaciones_desactivadas enable row level security;
+alter table public.fotos enable row level security;
+alter table public.zonas_envio enable row level security;
+alter table public.config enable row level security;
+alter table public.pedidos enable row level security;
+alter table public.eventos_pago enable row level security;
+alter table public.consultas enable row level security;
+alter table public.arrepentimientos enable row level security;
+
+-- Lectura pública: modelos publicados y lo que cuelga de ellos, zonas y config.
+create policy modelos_lectura_publica on public.modelos
+  for select to anon, authenticated using (publicado);
+create policy opciones_lectura_publica on public.opciones_cuerpos
+  for select to anon, authenticated
+  using (exists (select 1 from public.modelos m where m.id = modelo_id and m.publicado));
+create policy telas_lectura_publica on public.telas
+  for select to anon, authenticated
+  using (exists (select 1 from public.modelos m where m.id = modelo_id and m.publicado));
+create policy combinaciones_lectura_publica on public.combinaciones_desactivadas
+  for select to anon, authenticated
+  using (exists (select 1 from public.modelos m where m.id = modelo_id and m.publicado));
+create policy fotos_lectura_publica on public.fotos
+  for select to anon, authenticated
+  using (exists (select 1 from public.modelos m where m.id = modelo_id and m.publicado));
+create policy zonas_lectura_publica on public.zonas_envio
+  for select to anon, authenticated using (true);
+create policy config_lectura_publica on public.config
+  for select to anon, authenticated using (true);
+
+-- Panel (usuarios autenticados): todo. Las policies "for all" incluyen la lectura
+-- de modelos no publicados (se combinan con las de arriba por OR).
+create policy modelos_panel on public.modelos for all to authenticated using (true) with check (true);
+create policy opciones_panel on public.opciones_cuerpos for all to authenticated using (true) with check (true);
+create policy telas_panel on public.telas for all to authenticated using (true) with check (true);
+create policy combinaciones_panel on public.combinaciones_desactivadas for all to authenticated using (true) with check (true);
+create policy fotos_panel on public.fotos for all to authenticated using (true) with check (true);
+create policy zonas_panel on public.zonas_envio for all to authenticated using (true) with check (true);
+create policy config_panel on public.config for all to authenticated using (true) with check (true);
+create policy pedidos_panel on public.pedidos for all to authenticated using (true) with check (true);
+create policy eventos_pago_panel on public.eventos_pago for all to authenticated using (true) with check (true);
+create policy consultas_panel on public.consultas for all to authenticated using (true) with check (true);
+create policy arrepentimientos_panel on public.arrepentimientos for all to authenticated using (true) with check (true);
+
+-- anon no toca pedidos ni formularios: sin policy no vería filas, y además se le
+-- quitan los permisos para que cualquier intento falle con "permission denied".
+revoke all on public.pedidos, public.eventos_pago, public.consultas, public.arrepentimientos from anon;
+revoke usage on sequence public.pedidos_numero_seq from anon;
+-- anon solo lee las tablas de catálogo (sin escritura).
+revoke insert, update, delete, truncate on
+  public.modelos, public.opciones_cuerpos, public.telas, public.combinaciones_desactivadas,
+  public.fotos, public.zonas_envio, public.config from anon;
+
+-- ───────── Storage: bucket público de fotos ─────────
+insert into storage.buckets (id, name, public)
+values ('fotos', 'fotos', true)
+on conflict (id) do update set public = true;
+
+create policy fotos_storage_lectura on storage.objects
+  for select to anon, authenticated using (bucket_id = 'fotos');
+create policy fotos_storage_insertar on storage.objects
+  for insert to authenticated with check (bucket_id = 'fotos');
+create policy fotos_storage_actualizar on storage.objects
+  for update to authenticated using (bucket_id = 'fotos') with check (bucket_id = 'fotos');
+create policy fotos_storage_borrar on storage.objects
+  for delete to authenticated using (bucket_id = 'fotos');
+
+-- ───────── Verificación (correr como rol anon, p. ej. con execute_sql tras `set role anon;`) ─────────
+-- 1) Debe FALLAR con "permission denied for table pedidos":
+--      select count(*) from pedidos;
+-- 2) Debe FUNCIONAR (devuelve 0 o la cantidad de modelos publicados):
+--      select count(*) from modelos where publicado;
