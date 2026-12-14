@@ -1,0 +1,77 @@
+# Tienda online DEM (sillones)
+
+## Qué es
+
+Tienda propia de DEM — Hogar, deco y confort para vender sillones, con catálogo configurable, ficha con "¿entra en mi living?", consultas a medida, checkout con Nave y panel de administración. Reemplaza a Tiendanube.
+
+Es un sitio estático (HTML, CSS y módulos JS `.mjs`, sin framework ni `package.json`) que lee datos de Supabase (base, fotos, login del panel). La lógica de dinero vive en `lib/*.mjs`, se prueba con Node y se comparte con las funciones del servidor (`supabase/functions`). El servidor recalcula todo precio antes de cobrar: el navegador nunca define el monto.
+
+## Cómo probar
+
+Desde la raíz del repo:
+
+```
+node --test "sillones/tests/*.test.mjs"     # lógica (las comillas son obligatorias)
+node sillones/tests/e2e.js                  # recorrido en iPhone simulado, modo demo
+node sillones/tests/e2e-admin.js            # panel de administración, modo demo
+node sillones/tests/e2e-pago-local.js       # pago completo con funciones simuladas en memoria, sin Supabase
+```
+
+Los recorridos usan Playwright y levantan su propio servidor en `http://localhost:8130` (también se puede usar `sillones/tools/servir.sh`).
+
+`tests/e2e-pago.js` corre contra un Supabase de desarrollo y solo actúa con variables de entorno: `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY`. Sin `SUPABASE_URL` imprime "omitido" y sale con 0. Los requisitos del proyecto están en el encabezado del archivo. `e2e-admin.js` tiene una sección Supabase extra con `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `ADMIN_EMAIL` y `ADMIN_CLAVE`.
+
+## Modo demo
+
+Con `supabaseUrl` vacío en `config.js` el sitio corre con los datos de `demo/catalogo.json`, sin servidor. También se activa con `?demo=1` en la URL (se recuerda en la sesión). Con `entorno: 'produccion'` el `?demo=1` se ignora: el demo solo queda si `supabaseUrl` está vacío.
+
+## Cómo publicar
+
+1. **Sitio**: GitHub Pages, servido bajo `/sillones/`. Completar `config.js` con `supabaseUrl`, `supabaseAnonKey` (la clave pública) y `entorno: 'produccion'`. Las claves secretas nunca van en archivos del sitio.
+2. **Supabase**: crear el proyecto (en plan pago, ver Pendientes), aplicar `supabase/migrations/0001_esquema.sql` y desactivar los registros públicos de Auth. Crear el usuario del panel y registrarlo: `insert into public.admins (user_id) values ('<id del usuario en auth.users>');`.
+3. **Funciones**: correr `sillones/tools/copiar-compartido.sh` (copia `lib/` a `supabase/functions/_shared/`) y desplegar `crear-pago`, `webhook-pago`, `estado-pedido`, `arrepentimiento` y `consulta-a-medida`. `webhook-pago` se despliega **sin verificación de JWT** (`verify_jwt = false`): el proveedor no manda la clave de Supabase y la autenticidad la da la firma.
+4. **Secretos de las funciones**: `ENTORNO` (`produccion`), `PAGOS_MODO` (`nave`), `SITIO_URL` (URL pública del sitio) y `EMAIL_COMERCIO` (opcional). `SIMULADO_SECRETO` y `SIMULADO_URL_PANTALLA` solo existen con `PAGOS_MODO=simulado`, que **nunca** funciona con `ENTORNO=produccion`. `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` los pone Supabase.
+5. **Verificar**: `node sillones/tools/verificar-publicacion.mjs` lista lo que falta con ✓/✗ y sale con 1 si algo falla. Acepta `--url-funciones <base>` (la base incluye `/functions/v1`); sin él usa `supabaseUrl` de `config.js`. Controla:
+   - `config.js` con URL, clave y `entorno: 'produccion'`;
+   - `estado-pedido?salud=1` responde `entorno: produccion`, `pagosModo: nave` y `email: true`;
+   - ningún `.html` (legales incluidos) con `[COMPLETAR`;
+   - QR de Data Fiscal: en `demo/catalogo.json`, `config.legales.dataFiscalQr` no está vacío ni con marcador y, si es una ruta relativa (p. ej. `assets/img/data-fiscal.png`), el archivo existe; `dataFiscalUrl` también cargado. En producción esos datos se cargan en el panel (Contenido, legales) y el pie los muestra desde ahí: mirar el pie del sitio publicado;
+   - conector Nave implementado: `elegirConector` de `lib/pagos.mjs` no lanza con `PAGOS_MODO=nave`.
+
+## Nave
+
+Lo que sabemos:
+
+- Las cuotas las define y configura Nave; la tienda solo muestra "Hasta N cuotas sin interés" (N viene de `cuotas_sin_interes` en la configuración) y nunca un importe por cuota.
+- Falta abrir la cuenta de Nave, y todavía no hay documentación de su API.
+- Nave no tiene sandbox: en desarrollo se usa el conector `simulado` (`lib/pagos.mjs`, pantalla en `dev/pago-simulado.html`) y antes de abrir se hace una prueba real controlada.
+
+Pendiente (Task 16, bloqueada): implementar el conector `nave` en `lib/pagos.mjs` (hoy `elegirConector` lanza `nave_no_configurado`): crear pago, verificar la firma del aviso y registrar en Nave las URLs de retorno y de aviso (`webhook-pago`) con el dominio final. Después, `copiar-compartido.sh` y volver a desplegar.
+
+## Pendientes antes de salir
+
+Bloquean la salida a producción:
+
+- Cuenta de Nave y conector `nave` (Task 16).
+- Proveedor de email: `emailConfigurado` en `lib/email.mjs` es siempre `false`; sin eso `estado-pedido?salud=1` informa `email: false` y la verificación falla.
+- Supabase de producción en plan pago (el gratuito se pausa por inactividad).
+- Textos legales, CUIT, razón social y QR de Data Fiscal.
+- Dominio propio.
+- Límite de pedidos por IP o similar (rate limiting) en `crear-pago`, consulta a medida y arrepentimiento: hoy no existe.
+- Los pedidos pendientes nunca vencen: un pedido sin pagar queda pendiente para siempre.
+
+## Checklist de salida
+
+Para la dueña de la tienda, en este orden. Lo termina cuando `node sillones/tools/verificar-publicacion.mjs` sale en verde.
+
+- [ ] Cargué los textos legales (términos, privacidad, garantía) y los datos fiscales (razón social, CUIT, dirección y QR de Data Fiscal).
+- [ ] El proyecto de Supabase de producción está en plan pago y las funciones están desplegadas.
+- [ ] En Nave están registradas las URLs de retorno y de aviso con el dominio final.
+- [ ] Cargué el catálogo completo en el panel.
+- [ ] Prueba real controlada: creé un producto oculto de monto mínimo y lo pagué con una tarjeta del equipo.
+  - [ ] El pedido quedó `pagado`.
+  - [ ] Llegaron los dos emails (cliente y comercio).
+  - [ ] El aviso de Nave se registró una sola vez.
+  - [ ] Devolví el dinero desde el panel de Nave.
+- [ ] `node sillones/tools/verificar-publicacion.mjs` sale con código 0.
+- [ ] Corte: cerré la tienda de Tiendanube, puse el aviso con el link a la tienda nueva y terminé allí los pedidos en curso.
