@@ -1,10 +1,11 @@
 // Validación de los datos del comprador. Módulo puro, compartido con el servidor.
 
+const PREFIJOS = ['20', '23', '24', '27', '30', '33', '34'];
 const PESOS = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
 
 export function cuitValido(texto) {
-  const d = String(texto ?? '').replace(/[-\s]/g, '');
-  if (!/^\d{11}$/.test(d)) return false;
+  const d = String(texto ?? '').replace(/[-.\s]/g, '');
+  if (!/^\d{11}$/.test(d) || !PREFIJOS.includes(d.slice(0, 2))) return false;
   const suma = PESOS.reduce((a, p, i) => a + p * Number(d[i]), 0);
   let v = 11 - (suma % 11);
   if (v === 11) v = 0;

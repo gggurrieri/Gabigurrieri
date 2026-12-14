@@ -349,7 +349,13 @@ export async function iniciar() {
       return;
     }
     aviso.textContent = '';
-    alAgregar({ modeloSlug: modelo.slug, opcionId: sel.opcionId, telaId: sel.telaId, orientacion: sel.ori });
+    try {
+      alAgregar({ modeloSlug: modelo.slug, opcionId: sel.opcionId, telaId: sel.telaId, orientacion: sel.ori });
+    } catch {
+      aviso.textContent = 'No pudimos guardar el carrito en este navegador. Revisá que no esté en modo privado o sin espacio, o consultanos por WhatsApp.';
+      agregado.hidden = true;
+      return;
+    }
     agregado.replaceChildren(document.createTextNode('Agregado al carrito. '), Object.assign(el('a', null, 'Ver carrito'), { href: 'carrito.html' }));
     agregado.hidden = false;
   });

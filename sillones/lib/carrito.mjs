@@ -5,6 +5,25 @@ export const CLAVE_CARRITO = 'dem-carrito-v1';
 export const CANTIDAD_MAX = 5;
 
 const acotar = (n) => Math.min(CANTIDAD_MAX, Math.max(1, Math.floor(Number(n)) || 1));
+const esTexto = (x) => typeof x === 'string' && x !== '';
+
+// Sanea lo guardado (puede estar manipulado o corrupto). Se descartan los ítems que no son
+// objetos con modeloSlug/opcionId/telaId de texto o cuya cantidad no es numérica; la cantidad se
+// lleva a un entero entre 1 y 5 (un negativo o 0 queda en 1).
+function sanear(lista) {
+  if (!Array.isArray(lista)) return [];
+  const salida = [];
+  for (const x of lista) {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) continue;
+    if (!esTexto(x.modeloSlug) || !esTexto(x.opcionId) || !esTexto(x.telaId)) continue;
+    const c = x.cantidad;
+    const n = (typeof c === 'number' || (typeof c === 'string' && c.trim() !== '')) ? Number(c) : NaN;
+    if (!Number.isFinite(n)) continue;
+    salida.push({ modeloSlug: x.modeloSlug, opcionId: x.opcionId, telaId: x.telaId,
+      orientacion: typeof x.orientacion === 'string' ? x.orientacion : null, cantidad: acotar(n) });
+  }
+  return salida;
+}
 const mismo = (a, b) => a.modeloSlug === b.modeloSlug && a.opcionId === b.opcionId
   && a.telaId === b.telaId && (a.orientacion ?? null) === (b.orientacion ?? null);
 
@@ -21,8 +40,7 @@ function avisar() {
 export function crearCarrito(storage) {
   const leer = () => {
     try {
-      const l = JSON.parse(storage.getItem(CLAVE_CARRITO) ?? '[]');
-      return Array.isArray(l) ? l : [];
+      return sanear(JSON.parse(storage.getItem(CLAVE_CARRITO) ?? '[]'));
     } catch { return []; }
   };
   const guardar = (lista) => { storage.setItem(CLAVE_CARRITO, JSON.stringify(lista)); avisar(); };
@@ -31,9 +49,9 @@ export function crearCarrito(storage) {
     agregar(item) {
       const lista = leer();
       const nuevo = { modeloSlug: item.modeloSlug, opcionId: item.opcionId, telaId: item.telaId,
-        orientacion: item.orientacion ?? null, cantidad: acotar(item.cantidad ?? 1) };
+        orientacion: item.orientacion ?? null, cantidad: acotar(Number(item.cantidad ?? 1)) };
       const i = lista.findIndex((x) => mismo(x, nuevo));
-      if (i >= 0) lista[i].cantidad = acotar(lista[i].cantidad + nuevo.cantidad);
+      if (i >= 0) lista[i].cantidad = acotar(Number(lista[i].cantidad) + nuevo.cantidad);
       else lista.push(nuevo);
       guardar(lista);
     },

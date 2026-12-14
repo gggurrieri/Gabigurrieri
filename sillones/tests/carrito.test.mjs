@@ -64,3 +64,29 @@ test('resumenCompra: tarjeta, transferencia con descuento solo sobre subtotal, y
   assert.deepEqual(resumenCompra({ revisados: rev, medio: 'transferencia', envio: 25000, descuentoPct: 10 }),
     { subtotal: 1790000, envio: 25000, descuento: 179000, total: 1636000 });
 });
+
+// Almacenamiento manipulado o corrupto
+const conGuardado = (valor) => { const s = memoria(); s.setItem('dem-carrito-v1', typeof valor === 'string' ? valor : JSON.stringify(valor)); return s; };
+test('storage: JSON que no es array, [null] y ["x"] dan carrito vacío', () => {
+  for (const v of [{ a: 1 }, 5, 'texto', null, [null], ['x'], [[1]]]) assert.deepEqual(crearCarrito(conGuardado(v)).items(), [], JSON.stringify(v));
+});
+test('storage: cantidad 99 → 5; -3 o 0 → 1 (se documenta: se acota, no se descarta); no numérica se descarta', () => {
+  const l = crearCarrito(conGuardado([{ ...it3, cantidad: 99 }, { ...it3, opcionId: 'a', cantidad: -3 },
+    { ...it3, opcionId: 'b', cantidad: 'x' }, { ...it3, opcionId: 'c', cantidad: null }, { ...it3, opcionId: 'd', cantidad: '3' }])).items();
+  assert.deepEqual(l.map((i) => [i.opcionId, i.cantidad]), [['o3', 5], ['a', 1], ['d', 3]]);
+});
+test('storage: ítems sin textos válidos se descartan y orientacion se sanea', () => {
+  const l = crearCarrito(conGuardado([{ ...it3, modeloSlug: 7 }, { ...it3, telaId: '' }, { ...it3, orientacion: 9 }])).items();
+  assert.equal(l.length, 1); assert.equal(l[0].orientacion, null);
+});
+test('agregar con cantidad string suma como número', () => {
+  const c = crearCarrito(memoria());
+  c.agregar({ ...it3, cantidad: '2' }); c.agregar({ ...it3, cantidad: '1' });
+  assert.equal(c.items()[0].cantidad, 3);
+  c.cambiarCantidad(0, '4'); assert.equal(c.items()[0].cantidad, 4);
+});
+test('un total con storage manipulado nunca es negativo ni NaN', () => {
+  const l = crearCarrito(conGuardado([{ ...it3, cantidad: -50 }, { ...it3, opcionId: 'o2', cantidad: 'abc' }])).items();
+  const r = resumenCompra({ revisados: revisarCarrito(l, [sofaRoma]), medio: 'tarjeta', envio: 0, descuentoPct: 0 });
+  assert.equal(r.subtotal, 895000);
+});

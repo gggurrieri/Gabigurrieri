@@ -34,3 +34,17 @@ test('factura A exige CUIT y condición', () => {
   assert.deepEqual(validarCliente({ ...ok, facturaA: true, cuit: '20-12345678-6', condicionIva: 'Responsable Inscripto' }), {});
   assert.ok(validarCliente({ ...ok, facturaA: true, cuit: '20-12345678-5', condicionIva: 'x' }).cuit);
 });
+
+test('CUIT: dígito verificador 0 (resto 0) es válido', () => {
+  assert.equal(cuitValido('20100000131'), false);
+  assert.equal(cuitValido('20100000130'), true);
+});
+test('CUIT: resultado 10 es inválido con cualquier dígito', () => {
+  for (let d = 0; d <= 9; d++) assert.equal(cuitValido('2010000005' + d), false);
+});
+test('CUIT: rechaza ceros, prefijo no válido; acepta puntos', () => {
+  assert.equal(cuitValido('00000000000'), false);
+  assert.equal(cuitValido('10-12345678-6'), false);
+  assert.equal(cuitValido('20.12345678.6'), true);
+  assert.equal(validarCliente({ ...ok, documento: '20.12345678.6' }).documento, undefined);
+});
