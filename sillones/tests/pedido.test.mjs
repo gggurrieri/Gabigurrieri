@@ -49,6 +49,24 @@ test('errores', () => {
   t({ items: [] }, /carrito_vacio/);
 });
 
+test('medio y entrega inválidos, config inválida', () => {
+  assert.throws(() => recalcularPedido({ ...base, items: [item], entrega: retiro, medio: 'efectivo' }), /medio_invalido/);
+  assert.throws(() => recalcularPedido({ ...base, items: [item], entrega: { tipo: 'correo' }, medio: 'tarjeta' }), /entrega_invalida/);
+  assert.throws(() => recalcularPedido({ ...base, items: [item], entrega: undefined, medio: 'tarjeta' }), /entrega_invalida/);
+  assert.throws(() => recalcularPedido({ ...base, config: {}, items: [item], entrega: retiro, medio: 'transferencia' }), /config_invalida/);
+  assert.throws(() => recalcularPedido({ ...base, config: undefined, items: [item], entrega: retiro, medio: 'transferencia' }), /config_invalida/);
+  assert.throws(() => recalcularPedido({ ...base, config: { ...base.config, descuento_transferencia_pct: NaN }, items: [item], entrega: retiro, medio: 'transferencia' }), /config_invalida/);
+});
+test('líneas idénticas se fusionan; el total fusionado se limita a 5', () => {
+  const r = recalcularPedido({ ...base, items: [{ ...item, cantidad: 2 }, { ...item, cantidad: 3 }], entrega: retiro, medio: 'tarjeta' });
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].cantidad, 5);
+  assert.equal(r.subtotal, 5 * 895000);
+  assert.throws(() => recalcularPedido({ ...base, items: [{ ...item, cantidad: 3 }, { ...item, cantidad: 3 }], entrega: retiro, medio: 'tarjeta' }), /cantidad_invalida/);
+  const r2 = recalcularPedido({ ...base, items: [item, { ...item, telaId: 'cuero' }], entrega: retiro, medio: 'tarjeta' });
+  assert.equal(r2.items.length, 2);
+});
+
 const T = 920000;
 const tabla = [
   ['pendiente_pago', 'aprobado', 920000, false, true, 'pagado', null],
@@ -62,5 +80,20 @@ const tabla = [
 for (const [estado, resultado, monto, ya, procesar, esperado, alerta] of tabla) {
   test(`aplicarNotificacion ${estado}/${resultado}/${monto}/ya=${ya}`, () => {
     assert.deepEqual(aplicarNotificacion({ estado, total: T }, { resultado, monto }, ya), { procesar, estado: esperado, alerta });
+  });
+}
+
+// Todos los estados x {aprobado, rechazado}: solo pendiente_pago + aprobado cambia el estado.
+for (const estado of ['pendiente_pago', 'pagado', 'en_fabricacion', 'enviado', 'entregado', 'cancelado', 'arrepentido']) {
+  test(`aplicarNotificacion ${estado} + rechazado/pendiente no cambia`, () => {
+    for (const resultado of ['rechazado', 'pendiente']) {
+      assert.deepEqual(aplicarNotificacion({ estado, total: T }, { resultado, monto: T }, false), { procesar: true, estado, alerta: null });
+    }
+  });
+  test(`aplicarNotificacion ${estado} + aprobado`, () => {
+    const alerta = { cancelado: 'pago_en_pedido_cancelado', arrepentido: 'pago_en_pedido_cancelado' }[estado]
+      ?? (estado === 'pendiente_pago' ? null : 'pago_duplicado');
+    const esperado = estado === 'pendiente_pago' ? 'pagado' : estado;
+    assert.deepEqual(aplicarNotificacion({ estado, total: T }, { resultado: 'aprobado', monto: T }, false), { procesar: true, estado: esperado, alerta });
   });
 }

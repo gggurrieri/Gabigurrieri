@@ -8,7 +8,20 @@ const MAX_CANTIDAD = 5;
 export function recalcularPedido({ items, modelos, zonas, config, entrega, medio }) {
   if (!Array.isArray(items) || items.length === 0) throw new Error('carrito_vacio');
 
-  const calculados = items.map(it => {
+  if (medio !== 'tarjeta' && medio !== 'transferencia') throw new Error('medio_invalido');
+  if (entrega?.tipo !== 'domicilio' && entrega?.tipo !== 'retiro') throw new Error('entrega_invalida');
+  if (medio === 'transferencia' && !Number.isFinite(config?.descuento_transferencia_pct)) throw new Error('config_invalida');
+
+  // Líneas idénticas se fusionan antes de valorar; la cantidad total también va de 1 a 5.
+  const fusionados = [];
+  for (const it of items) {
+    const prev = fusionados.find(f => f.modeloSlug === it.modeloSlug && f.opcionId === it.opcionId
+      && f.telaId === it.telaId && (f.orientacion ?? null) === (it.orientacion ?? null));
+    if (prev && Number.isInteger(prev.cantidad) && Number.isInteger(it.cantidad)) prev.cantidad += it.cantidad;
+    else fusionados.push({ ...it });
+  }
+
+  const calculados = fusionados.map(it => {
     const modelo = modelos.find(m => m.slug === it.modeloSlug);
     if (!modelo || !modelo.publicado) throw new Error('producto_no_disponible');
     if (!Number.isInteger(it.cantidad) || it.cantidad < 1 || it.cantidad > MAX_CANTIDAD) throw new Error('cantidad_invalida');
@@ -47,12 +60,13 @@ export function recalcularPedido({ items, modelos, zonas, config, entrega, medio
 }
 
 // Decide qué hacer con un aviso de pago. Un pago se aplica una sola vez y un rechazo tardío no despaga.
+// Solo pendiente_pago pasa a pagado; un segundo aprobado en otro estado genera alerta y no cambia nada.
 export function aplicarNotificacion(pedido, evento, yaProcesado) {
-  const sin = { procesar: false, estado: pedido.estado, alerta: null };
-  if (yaProcesado) return sin;
+  if (yaProcesado) return { procesar: false, estado: pedido.estado, alerta: null };
   const igual = { procesar: true, estado: pedido.estado, alerta: null };
   if (evento.resultado !== 'aprobado') return igual;
-  if (pedido.estado === 'cancelado') return { ...igual, alerta: 'pago_en_pedido_cancelado' };
+  if (pedido.estado === 'cancelado' || pedido.estado === 'arrepentido') return { ...igual, alerta: 'pago_en_pedido_cancelado' };
+  if (pedido.estado !== 'pendiente_pago') return { ...igual, alerta: 'pago_duplicado' };
   if (evento.monto !== pedido.total) return { ...igual, alerta: 'monto_distinto' };
   return { procesar: true, estado: 'pagado', alerta: null };
 }

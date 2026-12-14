@@ -34,7 +34,10 @@ export function crearConectorSimulado({ secreto, urlPantalla }) {
       if (!iguales(firma, await firmarSimulado(secreto, cuerpo))) return INVALIDA;
       try {
         const { eventoId, pagoRef, resultado, monto } = JSON.parse(cuerpo);
-        return { valida: true, eventoId, pagoRef, resultado, monto };
+        const ok = typeof eventoId === 'string' && typeof pagoRef === 'string'
+          && ['aprobado', 'rechazado', 'pendiente'].includes(resultado)
+          && Number.isInteger(monto) && monto >= 0;
+        return ok ? { valida: true, eventoId, pagoRef, resultado, monto } : INVALIDA;
       } catch {
         return INVALIDA;
       }

@@ -14,3 +14,11 @@ for (const n of existentes) {
     assert.ok(a.equals(b), 'ejecutar sillones/tools/copiar-compartido.sh');
   });
 }
+
+test('_shared no tiene copias huérfanas de archivos ya borrados de lib/', () => {
+  for (const n of archivos) {
+    const enShared = existsSync(new URL(`../supabase/functions/_shared/${n}.mjs`, import.meta.url));
+    const enLib = existentes.includes(n);
+    assert.ok(!enShared || enLib, `_shared/${n}.mjs sin original en lib/`);
+  }
+});

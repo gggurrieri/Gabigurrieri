@@ -21,6 +21,13 @@ test('firma alterada, ausente o cuerpo alterado', async () => {
 test('cuerpo no JSON con firma válida no es válido', async () => {
   assert.equal((await con.verificarNotificacion(req('xx', await firmarSimulado(secreto, 'xx')))).valida, false);
 });
+test('cuerpo con campos inválidos y firma válida no es válido', async () => {
+  const ok = { eventoId: 'e1', pagoRef: 'sim_ab', resultado: 'aprobado', monto: 100 };
+  for (const mal of [{ resultado: 'ok' }, { monto: -1 }, { monto: 1.5 }, { monto: '100' }, { monto: null }, { eventoId: 5 }, { pagoRef: undefined }]) {
+    const c = JSON.stringify({ ...ok, ...mal });
+    assert.equal((await con.verificarNotificacion(req(c, await firmarSimulado(secreto, c)))).valida, false, c);
+  }
+});
 test('crearPago arma la url y pagoRef sim_', async () => {
   const r = await con.crearPago({ pedidoId: 'p1', numero: 7, total: 920000, descripcion: 'd', urlRetorno: 'https://x.test/gracias.html?n=7', urlNotificacion: 'https://x.test/hook' });
   assert.match(r.pagoRef, /^sim_[0-9a-f]+$/);

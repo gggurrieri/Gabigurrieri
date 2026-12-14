@@ -72,7 +72,7 @@ export const totalUnidades = (items) => items.reduce((a, i) => a + (Number(i.can
 export function revisarCarrito(items, modelos) {
   return items.map((item) => {
     const m = modelos.find((x) => x.slug === item.modeloSlug);
-    if (!m || m.publicado === false) return { item, disponible: false, precio: null };
+    if (!m || m.publicado !== true) return { item, disponible: false, precio: null };
     try {
       const { precio } = precioCombinacion(m, { opcionId: item.opcionId, telaId: item.telaId });
       return { item, disponible: true, precio };

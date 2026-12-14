@@ -46,6 +46,10 @@ test('combinación desactivada queda no disponible', () => {
   const m = { ...sofaRoma, desactivadas: [{ opcionId: 'o3', telaId: 'pana' }] };
   assert.equal(revisarCarrito([it3], [m])[0].disponible, false);
 });
+test('publicado ausente: no disponible', () => {
+  const { publicado, ...sin } = sofaRoma;
+  assert.equal(revisarCarrito([it3], [sin])[0].disponible, false);
+});
 test('modelo despublicado o desconocido: no disponible', () => {
   assert.equal(revisarCarrito([it3], [{ ...sofaRoma, publicado: false }])[0].disponible, false);
   assert.equal(revisarCarrito([it3], [])[0].disponible, false);
