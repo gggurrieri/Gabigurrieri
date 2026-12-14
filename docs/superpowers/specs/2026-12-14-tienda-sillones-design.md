@@ -20,6 +20,24 @@ La tienda es para **DEM — Hogar, deco y confort**: mismo nombre y mismo logo (
 el dibujo de un sofá). El diseño visual parte de esa identidad: blanco/negro con tipografía serif
 para títulos, y la tienda debe verse como la evolución de la marca, no como otra.
 
+## Cobro con Nave: lo que ya se sabe
+
+- **Las cuotas se configuran en la cuenta de DEM en Nave**, no en la tienda. Nave es la fuente de
+  verdad. La tienda no inventa planes: muestra los que Nave tiene activos. Si la API de Nave permite
+  consultarlos, se leen de ahí. Si no, el panel tiene un campo "cuotas sin interés activas en Nave"
+  con el aviso de que debe coincidir con la configuración de Nave, y la ficha de producto dice
+  "Hasta X cuotas sin interés" (sin prometer importes que Nave podría calcular distinto).
+- **DEM todavía no tiene cuenta de comercio en Nave: hay que abrirla.** Es un bloqueante para salir a
+  vender, no para construir. La tienda se arma con el cobro detrás de una pieza intercambiable
+  ("conector de pago"), de modo que todo lo demás se pueda desarrollar y probar antes de tener las
+  credenciales.
+- **Nave no tiene sandbox (entorno de pruebas).** Por eso:
+  - durante el desarrollo, el conector de pago tiene un **modo simulado** que imita las respuestas
+    de Nave (aprobado, rechazado, pendiente, webhook repetido, webhook que no llega);
+  - antes de abrir al público se hace una **prueba real controlada**: un producto oculto de monto
+    mínimo, pagado con una tarjeta real del equipo y devuelto después desde el panel de Nave;
+  - el modo simulado nunca puede estar activo en el sitio publicado (se verifica al publicar).
+
 ## Objetivos
 
 - Catálogo de sillones con fotos subidas por el comercio desde un panel propio.
@@ -129,7 +147,7 @@ que permite la ficha de producto diferencial sin pagar una plataforma ni sumar u
   plazo de fabricación, destacados. Subir fotos arrastrando, reordenarlas, elegir portada.
 - **Variantes:** tela/color con su foto y su precio (o diferencia de precio); stock o "a pedido".
 - **Precios:** precio de lista, precio anterior (para el badge), descuento por transferencia
-  (global, en %), tabla de cuotas que se muestran.
+  (global, en %), cuotas sin interés activas (deben coincidir con lo configurado en Nave).
 - **Envíos:** zonas por código postal con su costo y plazo; retiro sí/no.
 - **Pedidos:** lista con estado (pendiente de pago, pagado, en fabricación, enviado, entregado,
   cancelado/arrepentido), detalle, cambio de estado manual, filtro y búsqueda.
@@ -162,7 +180,6 @@ que permite la ficha de producto diferencial sin pagar una plataforma ni sumar u
 
 ## Pendientes (a confirmar con la usuaria)
 
-- Cuenta de comercio en Nave y acceso a sus credenciales de API.
 - Dominio propio.
 
 ## Decisiones tomadas por Claude tras la revisión (corregibles)
