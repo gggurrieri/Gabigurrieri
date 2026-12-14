@@ -47,3 +47,9 @@ export const esquineroRoma = {
   desactivadas: [],
   fotos: [],
 };
+
+// Zonas de envío de ejemplo (códigos postales argentinos).
+export const zonasEjemplo = [
+  { id: 'z1', nombre: 'CABA', cpDesde: 1000, cpHasta: 1499, costo: 25000, plazoDias: 3 },
+  { id: 'z2', nombre: 'GBA', cpDesde: 1600, cpHasta: 1999, costo: 40000, plazoDias: 5 },
+];
