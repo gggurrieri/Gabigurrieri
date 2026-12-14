@@ -179,6 +179,41 @@ function puertoAbierto(port) {
     check('Ficha: URL con ori=izquierda', p.url().includes('ori=izquierda'), p.url());
     check('Ficha: aviso se borra', (await p.locator('[data-aviso]').innerText()).trim() === '');
     check('Ficha: dibujo con chaise izquierda', (await p.locator('[data-dibujo] svg').getAttribute('data-chaise')) === 'izquierda');
+    // A medida
+    seccion('A medida');
+    await p.goto(BASE + 'producto.html?m=sofa-roma&t=pana&demo=1');
+    await p.waitForSelector('[data-precio]');
+    check('A medida: panel oculto al inicio', !(await p.locator('#a-medida').isVisible()));
+    await p.locator('.ficha__info [name="cp"]').fill('1425');
+    await p.locator('a[href="#a-medida"]').first().click();
+    await p.waitForSelector('#a-medida form', { state: 'visible' });
+    check('A medida: se abre con el link', await p.locator('#a-medida').isVisible());
+    check('A medida: tela precargada', (await p.locator('#a-medida [name="tela"]').inputValue()).includes('Pana'));
+    check('A medida: cp precargado', (await p.locator('#a-medida [name="cp-consulta"]').inputValue()) === '1425');
+    await p.getByRole('button', { name: 'Enviar consulta' }).click();
+    for (const campo of ['nombre', 'telefono', 'ancho', 'profundidad']) {
+      check(`A medida: error en ${campo}`, (await p.locator(`#a-medida [data-error="${campo}"]`).innerText()).trim().length > 0);
+    }
+    check('A medida: nada guardado con errores', (await p.evaluate(() => localStorage.getItem('dem-consultas'))) === null);
+    await p.locator('#a-medida [name="ancho"]').fill('230');
+    await p.locator('#a-medida [name="profundidad"]').fill('100');
+    await p.locator('#a-medida [name="nombre"]').fill('Ana Pérez');
+    await p.locator('#a-medida [name="telefono"]').fill('11 5555 1234');
+    await p.getByRole('button', { name: 'Enviar consulta' }).click();
+    await p.waitForSelector('#a-medida [data-consulta-ok]');
+    check('A medida: confirmación', (await p.locator('#a-medida [data-consulta-ok]').innerText()).includes('¡Listo! Te respondemos en 24/48 h hábiles'));
+    const guardadas = JSON.parse(await p.evaluate(() => localStorage.getItem('dem-consultas')));
+    check('A medida: 1 consulta guardada', guardadas.length === 1 && guardadas[0].medidas.ancho === 230 && typeof guardadas[0].medidas.ancho === 'number', JSON.stringify(guardadas));
+    const waM = decodeURIComponent((await p.locator('#a-medida a[href^="https://wa.me/"]').getAttribute('href')) || '');
+    check('A medida: Seguir por WhatsApp con medidas', waM.includes('230') && waM.includes('100'), waM);
+    check('A medida: botón Seguir por WhatsApp', /seguir por whatsapp/i.test(await p.locator('#a-medida').innerText()));
+    await p.goto(BASE + 'producto.html?m=sofa-roma&demo=1#a-medida');
+    await p.waitForSelector('#a-medida form', { state: 'visible' });
+    check('A medida: se abre con #a-medida en la URL', true);
+    await p.goto(BASE + 'producto.html?m=sillon-nube&demo=1');
+    await p.waitForSelector('[data-precio]');
+    check('A medida: sin link si el modelo no es a medida', (await p.locator('a[href="#a-medida"]').count()) === 0);
+
     // No existe
     await p.goto(BASE + 'producto.html?m=no-existe&demo=1');
     await p.waitForSelector('[data-no-disponible]');

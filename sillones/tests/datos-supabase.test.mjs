@@ -45,3 +45,19 @@ test('error de Supabase lanza', async () => {
   const q = { select: () => q, eq: () => q, order: () => q, then: (r, j) => Promise.resolve({ data: null, error: { message: 'boom' } }).then(r, j) };
   await assert.rejects(crearDatosSupabase({ from: () => q }, 'https://x').listarModelos(), /boom/);
 });
+
+test('enviarConsulta hace POST a la función con apikey y Bearer', async () => {
+  let llamada;
+  const fetch = async (url, init) => { llamada = { url, init }; return { ok: true }; };
+  const d = crearDatosSupabase({}, 'https://x.supabase.co/', { fetch, anonKey: 'ANON' });
+  const c = { medidas: { ancho: 220, profundidad: 95 }, nombre: 'Ana', telefono: '1155551234' };
+  assert.deepEqual(await d.enviarConsulta(c), { ok: true });
+  assert.equal(llamada.url, 'https://x.supabase.co/functions/v1/consulta-a-medida');
+  assert.equal(llamada.init.method, 'POST');
+  assert.equal(llamada.init.headers.apikey, 'ANON');
+  assert.equal(llamada.init.headers.Authorization, 'Bearer ANON');
+  assert.equal(JSON.parse(llamada.init.body).nombre, 'Ana');
+  await assert.rejects(d.enviarConsulta({}), /inválida/);
+  const malo = crearDatosSupabase({}, 'https://x', { fetch: async () => ({ ok: false }), anonKey: 'k' });
+  await assert.rejects(malo.enviarConsulta(c), /No pudimos/);
+});

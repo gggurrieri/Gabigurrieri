@@ -10,7 +10,7 @@
       "plazoDias": 30,
       "destacado": true,
       "publicado": true,
-      "aMedida": false,
+      "aMedida": true,
       "tieneOrientacion": false,
       "creadoEn": "2026-12-01T12:00:00Z",
       "opciones": [
@@ -271,7 +271,7 @@
       "plazoDias": 30,
       "destacado": false,
       "publicado": false,
-      "aMedida": false,
+      "aMedida": true,
       "tieneOrientacion": false,
       "desactivadas": [],
       "id": "m-oculto",

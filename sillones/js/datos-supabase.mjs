@@ -1,6 +1,8 @@
 // Capa de datos contra Supabase. Recibe un cliente supabase-js v2 y devuelve
 // los datos en la forma camelCase del modelo (ver tests/fixtures.mjs).
 
+import { validarConsulta } from '../lib/consulta.mjs';
+
 const porOrden = (a, b) => (a.orden ?? 0) - (b.orden ?? 0);
 
 export function opcionDesdeFila(f) {
@@ -48,7 +50,7 @@ function comprobar({ data, error }) {
   return data;
 }
 
-export function crearDatosSupabase(cliente, supabaseUrl) {
+export function crearDatosSupabase(cliente, supabaseUrl, { fetch: pedir = globalThis.fetch?.bind(globalThis), anonKey = globalThis.DEM_CONFIG?.supabaseAnonKey } = {}) {
   const base = String(supabaseUrl ?? cliente.supabaseUrl ?? '').replace(/\/+$/, '');
   return {
     async listarModelos() {
@@ -66,6 +68,18 @@ export function crearDatosSupabase(cliente, supabaseUrl) {
     async listarZonas() {
       const filas = comprobar(await cliente.from('zonas_envio').select('*').order('cp_desde'));
       return filas.map(zonaDesdeFila);
+    },
+    // La función del servidor valida de nuevo, sube la foto e inserta con la service role.
+    async enviarConsulta(consulta) {
+      const errores = validarConsulta(consulta);
+      if (Object.keys(errores).length) throw new Error('Consulta inválida');
+      const resp = await pedir(`${base}/functions/v1/consulta-a-medida`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+        body: JSON.stringify(consulta),
+      });
+      if (!resp.ok) throw new Error('No pudimos enviar la consulta');
+      return { ok: true };
     },
     urlFoto(path) {
       return `${base}/storage/v1/object/public/fotos/${path}`;

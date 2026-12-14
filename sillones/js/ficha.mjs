@@ -4,6 +4,7 @@ import { montarLayout } from './layout.mjs';
 import { precioCombinacion, precioDesde, precioTransferencia, textoCuotas, formatoPesos, porcentajeDescuento } from '../lib/precio.mjs';
 import { entraEnEspacio, sugerirOpcion, dibujoMedidas } from '../lib/medidas.mjs';
 import { cotizarEnvio } from '../lib/envio.mjs';
+import { validarConsulta, FOTO_MAX_BYTES } from '../lib/consulta.mjs';
 
 function el(tag, clase, texto) {
   const e = document.createElement(tag);
@@ -89,6 +90,15 @@ function radioGrupo({ nombre, legend, items, valor, alCambiar }) {
   }
   fs.append(fila);
   return fs;
+}
+
+function leerFoto(archivo) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(new Error('No pudimos leer la foto'));
+    r.readAsDataURL(archivo);
+  });
 }
 
 export async function iniciar() {
@@ -276,7 +286,7 @@ export async function iniciar() {
     const q = new URLSearchParams(location.search);
     q.set('o', sel.opcionId); q.set('t', sel.telaId);
     if (sel.ori) q.set('ori', sel.ori); else q.delete('ori');
-    history.replaceState(null, '', `${location.pathname}?${q}`);
+    history.replaceState(null, '', `${location.pathname}?${q}${location.hash}`);
   }
 
   function pintar() {
@@ -336,4 +346,101 @@ export async function iniciar() {
   });
 
   pintar();
+  if (modelo.aMedida) montarAMedida({ modelo, datos, telaActual, icp, linkWa });
+}
+
+// Formulario "Pedilo a medida": panel que se abre con el link o con #a-medida.
+function montarAMedida({ modelo, datos, telaActual, icp, linkWa }) {
+  const panel = document.getElementById('a-medida');
+  if (!panel) return;
+  const form = el('form', 'ficha__form');
+  form.noValidate = true;
+  const tocados = new Set();
+  const errores = {};
+  const campo = (nombre, etiqueta, { tipo = 'text', numero = false, ancho = false, area = false } = {}) => {
+    const l = el('label', null, etiqueta);
+    if (ancho) l.className = 'ficha__campo-ancho';
+    const i = document.createElement(area ? 'textarea' : 'input');
+    i.name = nombre;
+    if (!area) i.type = numero ? 'number' : tipo;
+    if (numero) { i.inputMode = 'numeric'; i.min = '1'; i.step = '1'; }
+    if (area) i.rows = 3;
+    i.addEventListener('input', () => tocados.add(nombre));
+    const e = el('small', 'ficha__error'); e.dataset.error = nombre; e.setAttribute('role', 'alert');
+    errores[nombre] = e;
+    l.append(i, e);
+    return l;
+  };
+  const foto = campo('foto', 'Foto del espacio o de un sillón de referencia (opcional, hasta 5 MB)', { tipo: 'file', ancho: true });
+  foto.querySelector('input').accept = 'image/jpeg,image/png,image/webp';
+  const enviar = el('button', 'boton', 'Enviar consulta'); enviar.type = 'submit';
+  form.append(
+    campo('ancho', 'Ancho (cm)', { numero: true }), campo('profundidad', 'Profundidad (cm)', { numero: true }),
+    campo('alto', 'Alto (cm, opcional)', { numero: true }), campo('tela', 'Tela'),
+    campo('cp-consulta', 'Código postal'), campo('nombre', 'Nombre'),
+    campo('telefono', 'Teléfono', { tipo: 'tel' }), campo('email', 'Email (opcional)', { tipo: 'email' }),
+    campo('mensaje', 'Mensaje (opcional)', { area: true, ancho: true }), foto, enviar);
+  const estado = el('div', 'ficha__resultado'); estado.setAttribute('aria-live', 'polite');
+  panel.replaceChildren(el('h2', null, 'Pedilo a medida'),
+    el('p', null, 'Contanos las medidas que necesitás y te cotizamos. No se vende online: lo respondemos nosotros.'), form, estado);
+
+  const c = (n) => form.elements[n];
+  function abrir() {
+    panel.hidden = false;
+    if (!tocados.has('tela')) c('tela').value = telaActual().nombre;
+    if (!tocados.has('cp-consulta') && icp.value.trim()) c('cp-consulta').value = icp.value.trim();
+    panel.scrollIntoView?.({ block: 'start' });
+  }
+  const num = (n) => (c(n).value.trim() === '' ? undefined : Number(c(n).value));
+  const mostrarErrores = (errs) => {
+    for (const [n, e] of Object.entries(errores)) e.textContent = errs[n] ?? '';
+  };
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    estado.replaceChildren();
+    const archivo = c('foto').files?.[0];
+    const consulta = {
+      modeloId: modelo.id,
+      medidas: { ancho: num('ancho'), profundidad: num('profundidad') },
+      tela: c('tela').value.trim(), cp: c('cp-consulta').value.trim(),
+      nombre: c('nombre').value, telefono: c('telefono').value,
+    };
+    if (num('alto') !== undefined) consulta.medidas.alto = num('alto');
+    if (c('email').value.trim()) consulta.email = c('email').value.trim();
+    if (c('mensaje').value.trim()) consulta.mensaje = c('mensaje').value.trim();
+    let errs;
+    if (archivo && archivo.size > FOTO_MAX_BYTES) {
+      errs = { ...validarConsulta(consulta), foto: 'La foto pesa más de 5 MB' };
+    } else {
+      if (archivo) consulta.foto = await leerFoto(archivo);
+      errs = validarConsulta(consulta);
+    }
+    mostrarErrores(errs);
+    if (Object.keys(errs).length) { form.querySelector('[data-error]:not(:empty)')?.closest('label')?.querySelector('input,textarea')?.focus(); return; }
+    enviar.disabled = true;
+    try {
+      await datos.enviarConsulta(consulta);
+    } catch {
+      enviar.disabled = false;
+      estado.append(el('p', 'ficha__no', 'No pudimos enviar la consulta. Probá de nuevo o escribinos por WhatsApp.'));
+      return;
+    }
+    const m = consulta.medidas;
+    const texto = `Hola! Te dejé una consulta a medida de ${modelo.nombre}: ${m.ancho} cm de ancho × ${m.profundidad} cm de profundidad` +
+      `${m.alto ? ` × ${m.alto} cm de alto` : ''}${consulta.tela ? `, tela ${consulta.tela}` : ''}. Soy ${consulta.nombre.trim()}.`;
+    const wa = el('a', 'boton boton--claro', 'Seguir por WhatsApp');
+    wa.href = linkWa(texto); wa.target = '_blank'; wa.rel = 'noopener';
+    const ok = el('div'); ok.dataset.consultaOk = '';
+    ok.append(el('p', 'ficha__ok', '¡Listo! Te respondemos en 24/48 h hábiles'), wa);
+    form.hidden = true;
+    estado.replaceChildren(ok);
+  });
+
+  document.addEventListener('click', (ev) => {
+    const a = ev.target.closest?.('a[href="#a-medida"]');
+    if (a) { ev.preventDefault(); history.replaceState(null, '', '#a-medida'); abrir(); }
+  });
+  addEventListener('hashchange', () => { if (location.hash === '#a-medida') abrir(); });
+  if (location.hash === '#a-medida') abrir();
 }

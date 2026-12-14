@@ -49,3 +49,21 @@ test('urlFoto y fotos existen', async () => {
     assert.ok(existsSync(new URL('../demo/fotos/' + f.path, import.meta.url)), f.path);
   }
 });
+
+test('enviarConsulta guarda en dem-consultas del storage', async () => {
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  const d = crearDatosDemo(json, { storage });
+  const c = { modeloId: 'm1', medidas: { ancho: 220, profundidad: 95 }, nombre: 'Ana', telefono: '1155551234' };
+  assert.deepEqual(await d.enviarConsulta(c), { ok: true });
+  await d.enviarConsulta({ ...c, nombre: 'Beto' });
+  const lista = JSON.parse(mem.get('dem-consultas'));
+  assert.equal(lista.length, 2);
+  assert.equal(lista[0].medidas.ancho, 220);
+  assert.equal(lista[0].estado, 'nueva');
+  assert.ok(lista[0].creadoEn);
+});
+test('enviarConsulta rechaza consultas inválidas', async () => {
+  const d = crearDatosDemo(json, { storage: { getItem: () => null, setItem() {} } });
+  await assert.rejects(d.enviarConsulta({ nombre: '' }), /inválida/);
+});

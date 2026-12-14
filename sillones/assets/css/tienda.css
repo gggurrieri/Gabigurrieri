@@ -179,3 +179,8 @@ main { min-height: 60vh; }
 .ficha-vacia { text-align: center; padding: var(--e4) 0; }
 #a-medida[hidden] { display: none; }
 @media (min-width: 768px) { .ficha { grid-template-columns: 1.1fr 1fr; gap: var(--e4); } }
+
+#a-medida { max-width: 960px; margin: 0 auto var(--e4); padding: 0 var(--e2); }
+.ficha__campo-ancho { grid-column: 1 / -1; }
+.ficha__error { color: #a40000; font-weight: 600; min-height: 0; }
+#a-medida textarea { width: 100%; padding: var(--e1); border: 1px solid var(--linea); border-radius: var(--radio); font: inherit; color: var(--tinta); }
