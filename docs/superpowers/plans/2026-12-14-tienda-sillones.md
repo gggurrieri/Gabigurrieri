@@ -65,7 +65,7 @@ sillones/
 ```
 
 Comandos:
-- Lógica: `node --test sillones/tests/` (sale ≠ 0 si algo falla)
+- Lógica: `node --test "sillones/tests/*.test.mjs"` (sale ≠ 0 si algo falla)
 - Recorrido: `sillones/tools/servir.sh &` (sirve `sillones/` en `http://localhost:8130` con `python3 -m http.server`) y `node sillones/tests/e2e.js`
 
 ---
@@ -445,7 +445,7 @@ test('errores', () => {
   - con el webhook sin llamar (cerrando la pantalla simulada sin elegir), al cabo de 60 s gracias muestra "Estamos confirmando tu pago".
 - [ ] **Step 2:** desplegar las funciones en `dem-tienda-dev` (herramienta `deploy_edge_function`) y correr → FAIL
 - [ ] **Step 3:** Implementar.
-- [ ] **Step 4:** redesplegar y correr → PASS. También correr `node --test sillones/tests/` → PASS.
+- [ ] **Step 4:** redesplegar y correr → PASS. También correr `node --test "sillones/tests/*.test.mjs"` → PASS.
 - [ ] **Step 5:** Commit `sillones: funciones de pedido y pago, página de gracias`
 
 ### Task 12: Botón de arrepentimiento
