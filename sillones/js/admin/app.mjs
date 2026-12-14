@@ -3,16 +3,9 @@ import { obtenerDatosAdmin } from './datos-admin.mjs';
 import { h, vaciar } from './dom.mjs';
 import { pantallaLista, pantallaEditor } from './productos.mjs';
 import { pantallaFotos } from './fotos.mjs';
+import { textoError } from './mensajes.mjs';
 
-const MENSAJES = {
-  credenciales: 'El email o la contraseña no son correctos.',
-  sin_permiso: 'Tu usuario no tiene permiso de administrador.',
-  slug_repetido: 'Ya hay otro producto con esa dirección (slug). Cambiala para poder guardar.',
-  no_publicable: 'Todavía no se puede publicar: faltan datos.',
-  datos_invalidos: 'Hay datos que corregir antes de guardar.',
-  no_encontrado: 'No encontramos ese producto.',
-};
-export const textoError = (err) => MENSAJES[err?.message] ?? 'Algo salió mal. Probá de nuevo y, si sigue, avisá a quien administra el sitio.';
+export { textoError };
 
 const raiz = document.getElementById('app');
 let datos = null;

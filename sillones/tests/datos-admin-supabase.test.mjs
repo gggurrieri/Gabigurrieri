@@ -151,11 +151,26 @@ test('actualizarFotos apaga las portadas antes de encender la nueva', async () =
   assert.deepEqual(ups.map((x) => x[3].id), ['b', 'a']);
   assert.equal(ups[0][2].es_portada, false);
 });
-test('borrarFoto borra el archivo y la fila; urlFoto arma la URL pública', async () => {
+test('borrarFoto borra primero la fila y después el archivo; urlFoto arma la URL pública', async () => {
   const c = clienteFotos({ filas: [{ id: 'a', path: 'modelos/m/a.webp' }] });
   const datos = crearDatosAdminSupabase(c);
   await datos.borrarFoto('a');
-  assert.ok(c.log.some((x) => x[0] === 'remove' && x[2][0] === 'modelos/m/a.webp'));
-  assert.ok(c.log.some((x) => x[0] === 'fotos' && x[1] === 'delete'));
+  const iFila = c.log.findIndex((x) => x[0] === 'fotos' && x[1] === 'delete');
+  const iArchivo = c.log.findIndex((x) => x[0] === 'remove' && x[2][0] === 'modelos/m/a.webp');
+  assert.ok(iFila >= 0 && iArchivo > iFila, 'primero la fila, después el archivo');
   assert.match(datos.urlFoto('modelos/m/a.webp'), /public\/fotos\/modelos\/m\/a\.webp$/);
+});
+test('borrarFoto: si falla borrar la fila, el archivo no se toca', async () => {
+  const c = clienteFotos({ filas: [{ id: 'a', path: 'modelos/m/a.webp' }] });
+  const from = c.from;
+  c.from = (t) => { const q = from(t); const then = q.then; q.then = (ok, ko) => (q._op === 'delete' ? Promise.resolve({ data: null, error: { message: 'boom' } }).then(ok, ko) : then(ok, ko)); return q; };
+  await assert.rejects(() => crearDatosAdminSupabase(c).borrarFoto('a'), /boom/);
+  assert.ok(!c.log.some((x) => x[0] === 'remove'));
+});
+test('subirFoto con JPEG usa extensión .jpg y content-type image/jpeg', async () => {
+  const c = clienteFotos();
+  await crearDatosAdminSupabase(c).subirFoto(uuid(1), new Blob(['x'], { type: 'image/jpeg' }), {});
+  const up = c.log.find((x) => x[0] === 'upload');
+  assert.match(up[2], /\.jpg$/);
+  assert.equal(up[3], 'image/jpeg');
 });

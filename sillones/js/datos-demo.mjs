@@ -9,18 +9,14 @@ export function crearDatosDemo(json, {
   baseFotos = new URL('../demo/fotos/', import.meta.url).href,
   storage = globalThis.localStorage,
 } = {}) {
-  // Si el panel demo (js/admin/datos-admin-demo.mjs) guardó cambios, el catálogo los muestra:
-  // un modelo editado reemplaza al del JSON (mismo id) y los creados en el panel se suman.
+  // Si el panel demo (js/admin/datos-admin-demo.mjs) ya guardó algo en dem-admin-v1, ese estado es la
+  // única fuente (incluye lo borrado y lo creado). Sin él se muestra el JSON; el panel se siembra del mismo JSON.
   function modelos() {
-    let admin = [];
     try {
       const g = JSON.parse(storage?.getItem('dem-admin-v1') ?? 'null');
-      if (Array.isArray(g?.modelos)) admin = g.modelos;
+      if (Array.isArray(g?.modelos)) return g.modelos;
     } catch { /* se ignora: se usa el JSON */ }
-    if (!admin.length) return json.modelos;
-    const editados = new Map(admin.map((m) => [m.id, m]));
-    const base = json.modelos.map((m) => editados.get(m.id) ?? m);
-    return [...base, ...admin.filter((m) => !json.modelos.some((x) => x.id === m.id))];
+    return json.modelos;
   }
   const publicados = () => modelos().filter((m) => m.publicado);
   return {

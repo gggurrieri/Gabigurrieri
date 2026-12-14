@@ -2,7 +2,7 @@
 import { h, vaciar } from './dom.mjs';
 import { ladoMaximo, moverFoto, reordenarA, marcarPortada, quitarFoto, normalizarFotos } from './fotos-logica.mjs';
 
-// File → Blob webp de hasta `maxLado` px de lado, con la misma proporción; nunca agranda.
+// File → Blob webp (o jpeg si el navegador no codifica webp) de hasta `maxLado` px de lado, con la misma proporción; nunca agranda.
 export async function comprimirImagen(file, { maxLado = 2000, calidad = 0.85 } = {}) {
   if (!file?.type?.startsWith('image/')) throw new Error(`"${file?.name ?? 'archivo'}" no es una imagen.`);
   let origen, liberar = () => {};
@@ -26,8 +26,11 @@ export async function comprimirImagen(file, { maxLado = 2000, calidad = 0.85 } =
     const canvas = document.createElement('canvas');
     canvas.width = ancho; canvas.height = alto;
     canvas.getContext('2d').drawImage(origen, 0, 0, ancho, alto);
-    const blob = await new Promise((res) => canvas.toBlob(res, 'image/webp', calidad));
-    if (!blob || blob.type !== 'image/webp') throw new Error('Este navegador no puede convertir fotos a WebP. Probá con otro navegador.');
+    const codificar = (tipo) => new Promise((res) => canvas.toBlob(res, tipo, calidad));
+    let blob = await codificar('image/webp');
+    // Safari/iOS no codifica WebP: devuelve PNG. Se vuelve a codificar como JPEG (mucho más liviano).
+    if (!blob || blob.type !== 'image/webp') blob = await codificar('image/jpeg');
+    if (!blob || (blob.type !== 'image/webp' && blob.type !== 'image/jpeg')) throw new Error('Este navegador no puede reducir las fotos. Probá con otro navegador.');
     return blob;
   } finally { liberar(); }
 }

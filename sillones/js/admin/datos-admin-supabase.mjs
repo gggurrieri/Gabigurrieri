@@ -81,8 +81,9 @@ export function crearDatosAdminSupabase(cliente) {
       return filas.map(fotoDesdeFila);
     },
     async subirFoto(modeloId, blob, { telaId = null } = {}) {
-      const path = `modelos/${modeloId}/${nuevoId()}.webp`;
-      const { error } = await cliente.storage.from('fotos').upload(path, blob, { contentType: 'image/webp', upsert: false });
+      const ext = blob.type === 'image/jpeg' ? 'jpg' : 'webp';
+      const path = `modelos/${modeloId}/${nuevoId()}.${ext}`;
+      const { error } = await cliente.storage.from('fotos').upload(path, blob, { contentType: ext === 'jpg' ? 'image/jpeg' : 'image/webp', upsert: false });
       if (error) comprobar({ data: null, error });
       try {
         const previas = comprobar(await cliente.from('fotos').select('id,orden').eq('modelo_id', modeloId));
@@ -111,10 +112,11 @@ export function crearDatosAdminSupabase(cliente) {
     async borrarFoto(id) {
       const fila = comprobar(await cliente.from('fotos').select('id,path').eq('id', id).maybeSingle());
       if (!fila) return;
-      const { error } = await cliente.storage.from('fotos').remove([fila.path]);
-      if (error) comprobar({ data: null, error });
+      // Primero la fila (si falla, la foto sigue entera); el archivo huérfano que pudiera quedar es inofensivo.
       const borradas = comprobar(await cliente.from('fotos').delete().eq('id', id).select('id'));
       if (!borradas?.length) throw new Error('sin_permiso');
+      try { await cliente.storage.from('fotos').remove([fila.path]); }
+      catch (err) { console.warn('No se pudo borrar el archivo de la foto', fila.path, err); }
     },
     async borrarModelo(id) {
       const borradas = comprobar(await cliente.from('modelos').delete().eq('id', id).select('id'));
