@@ -238,6 +238,8 @@ export async function manejarWebhook(req, deps) {
         resultado_pago: pedido.estado === 'pendiente_pago' ? evento.resultado : (pedido.resultado_pago ?? null),
         pago_ref_aprobado: pasaAPagado ? evento.pagoRef : (pedido.pago_ref_aprobado ?? null),
       };
+      // Una alerta nueva nunca cuenta como revisada: se borra la marca de revisión que hubiera de una alerta anterior.
+      if (r.alerta) { campos.alerta_revisada_en = null; campos.alerta_revisada_por = null; }
       if (await db.actualizarPagoCondicional(pedido.id, pedido.version, campos) === 1) {
         pedido = { ...pedido, ...campos };
         aplicado = true;

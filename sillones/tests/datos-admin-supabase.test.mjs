@@ -203,18 +203,53 @@ const filaPedido = (extra = {}) => ({
   entregado_en: null, creado_en: '2026-12-10T10:00:00Z', ...extra,
 });
 
-test('listarPedidos: mapea filas a camelCase y adjunta el código de arrepentimiento', async () => {
-  const c = clienteTabla((tabla) => (tabla === 'pedidos'
-    ? ok([filaPedido(), filaPedido({ id: 'p2', numero: 8, estado: 'arrepentido', alerta: null })])
-    : ok([{ pedido_id: 'p2', codigo: 'ARR-ABC123', fuera_de_plazo: true, motivo: 'm', atendido: false, creado_en: '2026-12-11T00:00:00Z' }])));
-  const l = await crearDatosAdminSupabase(c).listarPedidos();
-  assert.equal(l[0].pagoRef, 'x');
-  assert.equal(l[0].resultadoPago, 'aprobado');
-  assert.equal(l[0].creadoEn, '2026-12-10T10:00:00Z');
-  assert.equal(l[0].arrepentimiento, null);
-  assert.equal(l[1].arrepentimiento.codigo, 'ARR-ABC123');
-  assert.equal(l[1].arrepentimiento.fueraDePlazo, true);
-  assert.deepEqual(op(c.log[1].ops, 'in'), ['in', 'pedido_id', ['p1', 'p2']]);
+test('listarPedidos: una consulta con el arrepentimiento embebido (sin .in de ids), paginada de a 50', async () => {
+  const c = clienteTabla(() => ok([
+    filaPedido({ alerta_revisada_en: '2026-12-12T00:00:00Z', alerta_revisada_por: 'a@b.c', pago_manual_en: '2026-12-11T00:00:00Z', pago_manual_por: 'a@b.c', arrepentimientos: [] }),
+    filaPedido({ id: 'p2', numero: 8, estado: 'arrepentido', alerta: null, arrepentimientos: [{ pedido_id: 'p2', codigo: 'ARR-ABC123', fuera_de_plazo: true, motivo: 'm', atendido: false, creado_en: '2026-12-11T00:00:00Z' }] }),
+  ]));
+  const { pedidos, hayMas } = await crearDatosAdminSupabase(c).listarPedidos();
+  assert.equal(hayMas, false);
+  assert.equal(c.log.length, 1);
+  assert.ok(!op(c.log[0].ops, 'in'));
+  assert.equal(op(c.log[0].ops, 'select')[1], '*, arrepentimientos(*)');
+  assert.deepEqual(op(c.log[0].ops, 'range'), ['range', 0, 50]);
+  assert.deepEqual(op(c.log[0].ops, 'order'), ['order', 'creado_en', { ascending: false }]);
+  assert.equal(pedidos[0].pagoRef, 'x');
+  assert.equal(pedidos[0].alertaRevisadaEn, '2026-12-12T00:00:00Z');
+  assert.equal(pedidos[0].pagoManualPor, 'a@b.c');
+  assert.equal(pedidos[0].arrepentimiento, null);
+  assert.equal(pedidos[1].arrepentimiento.codigo, 'ARR-ABC123');
+  assert.equal(pedidos[1].arrepentimiento.fueraDePlazo, true);
+});
+test('listarPedidos: pide uno de más para saber si hay otra página; usa range de la página pedida', async () => {
+  const filas = Array.from({ length: 3 }, (_, i) => filaPedido({ id: `p${i}`, numero: i }));
+  const c = clienteTabla(() => ok(filas));
+  const r = await crearDatosAdminSupabase(c).listarPedidos({ pagina: 2, tamano: 2 });
+  assert.equal(r.hayMas, true);
+  assert.equal(r.pedidos.length, 2);
+  assert.deepEqual(op(c.log[0].ops, 'range'), ['range', 4, 6]);
+});
+test('listarPedidos: filtros de estado y búsqueda en el servidor (se limpian caracteres de la sintaxis)', async () => {
+  const c = clienteTabla(() => ok([]));
+  await crearDatosAdminSupabase(c).listarPedidos({ estado: 'enviado', q: '#12' });
+  const ops = c.log[0].ops;
+  assert.deepEqual(op(ops, 'eq'), ['eq', 'estado', 'enviado']);
+  assert.deepEqual(op(ops, 'or'), ['or', 'numero.eq.12,cliente->>nombre.ilike.*12*,cliente->>email.ilike.*12*']);
+  const c2 = clienteTabla(() => ok([]));
+  await crearDatosAdminSupabase(c2).listarPedidos({ q: 'a,b)(*' });
+  assert.ok(!op(c2.log[0].ops, 'or')[1].includes('a,b'));
+  const c3 = clienteTabla(() => ok([]));
+  await crearDatosAdminSupabase(c3).listarPedidos({ estado: 'todos' });
+  assert.ok(!op(c3.log[0].ops, 'eq') && !op(c3.log[0].ops, 'or'));
+});
+test('listarAlertasPendientes: solo con alerta y sin revisar', async () => {
+  const c = clienteTabla(() => ok([filaPedido()]));
+  const l = await crearDatosAdminSupabase(c).listarAlertasPendientes();
+  assert.equal(l.length, 1);
+  const ops = c.log[0].ops;
+  assert.deepEqual(op(ops, 'not'), ['not', 'alerta', 'is', null]);
+  assert.deepEqual(op(ops, 'is'), ['is', 'alerta_revisada_en', null]);
 });
 test('obtenerPedido: null si no existe', async () => {
   const c = clienteTabla(() => ok(null));
@@ -252,11 +287,46 @@ test('actualizarPedido: si el estado cambió en el medio (webhook) → pedido_mo
   const c = clientePedido({ estado: 'pendiente_pago', filasActualizadas: [] });
   await assert.rejects(crearDatosAdminSupabase(c).actualizarPedido('p1', { estado: 'pagado' }), /pedido_modificado/);
 });
-test('actualizarPedido: limpiar la alerta; otra cosa es datos_invalidos; inexistente es no_encontrado', async () => {
-  const c = clientePedido();
-  await crearDatosAdminSupabase(c).actualizarPedido('p1', { alerta: null });
-  assert.deepEqual(op(c.log.find((x) => op(x.ops, 'update')).ops, 'update')[1], { alerta: null });
-  await assert.rejects(crearDatosAdminSupabase(clientePedido()).actualizarPedido('p1', { alerta: 'x' }), /datos_invalidos/);
+const conSesion = (c) => Object.assign(c, { auth: { async getSession() { return { data: { session: { user: { email: 'admin@dem.com' } } } }; } } });
+function clienteAlerta({ alerta = 'monto_distinto', revisada = null, filasActualizadas = [{ id: 'p1' }] } = {}) {
+  return conSesion(clienteTabla((tabla, ops) => {
+    if (op(ops, 'update')) return ok(filasActualizadas);
+    return ok(filaPedido({ alerta, alerta_revisada_en: revisada }));
+  }));
+}
+test('actualizarPedido: revisar la alerta guarda cuándo y quién, nunca la borra, y se guarda con guardas', async () => {
+  const c = clienteAlerta();
+  await crearDatosAdminSupabase(c).actualizarPedido('p1', { revisarAlerta: 'monto_distinto' });
+  const upd = c.log.find((x) => op(x.ops, 'update')).ops;
+  const campos = op(upd, 'update')[1];
+  assert.ok(!('alerta' in campos));
+  assert.match(campos.alerta_revisada_en, /^\d{4}-/);
+  assert.equal(campos.alerta_revisada_por, 'admin@dem.com');
+  assert.ok(upd.some((o) => o[0] === 'eq' && o[1] === 'alerta' && o[2] === 'monto_distinto'));
+  assert.ok(upd.some((o) => o[0] === 'is' && o[1] === 'alerta_revisada_en' && o[2] === null));
+  assert.ok(upd.some((o) => o[0] === 'eq' && o[1] === 'estado' && o[2] === 'pagado'));
+});
+test('actualizarPedido: si llegó otra alerta o ya estaba revisada → pedido_modificado sin escribir', async () => {
+  for (const c of [clienteAlerta({ alerta: 'pago_duplicado' }), clienteAlerta({ revisada: '2026-12-14T00:00:00Z' }), clienteAlerta({ alerta: null })]) {
+    await assert.rejects(crearDatosAdminSupabase(c).actualizarPedido('p1', { revisarAlerta: 'monto_distinto' }), /pedido_modificado/);
+    assert.ok(!c.log.some((x) => op(x.ops, 'update')));
+  }
+  // Carrera entre la lectura y el update: el update no encuentra filas.
+  await assert.rejects(crearDatosAdminSupabase(clienteAlerta({ filasActualizadas: [] })).actualizarPedido('p1', { revisarAlerta: 'monto_distinto' }), /pedido_modificado/);
+});
+test('actualizarPedido: pasar a pagado deja constancia de que fue a mano; otros estados no', async () => {
+  const c = conSesion(clientePedido({ estado: 'pendiente_pago' }));
+  await crearDatosAdminSupabase(c).actualizarPedido('p1', { estado: 'pagado' });
+  const campos = op(c.log.find((x) => op(x.ops, 'update')).ops, 'update')[1];
+  assert.equal(campos.estado, 'pagado');
+  assert.equal(campos.pago_manual_por, 'admin@dem.com');
+  assert.match(campos.pago_manual_en, /^\d{4}-/);
+  const d = clientePedido({ estado: 'pagado' });
+  await crearDatosAdminSupabase(d).actualizarPedido('p1', { estado: 'en_fabricacion' });
+  assert.ok(!('pago_manual_en' in op(d.log.find((x) => op(x.ops, 'update')).ops, 'update')[1]));
+});
+test('actualizarPedido: la alerta no se puede poner en null; inexistente es no_encontrado', async () => {
+  await assert.rejects(crearDatosAdminSupabase(clientePedido()).actualizarPedido('p1', { alerta: null }), /datos_invalidos/);
   await assert.rejects(crearDatosAdminSupabase(clienteTabla(() => ok(null))).actualizarPedido('p1', { estado: 'pagado' }), /no_encontrado/);
 });
 test('pedidos: un error de permisos se traduce a sin_permiso', async () => {

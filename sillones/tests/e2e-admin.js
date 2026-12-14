@@ -65,7 +65,9 @@ async function crearModeloYDuplicar(p, nombre) {
   p.on('pageerror', e => errs.push(e.message));
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   let dialogo = 'accept';
-  p.on('dialog', d => (dialogo === 'accept' ? d.accept() : d.dismiss()));
+  let ultimoDialogo = '';
+  p.on('dialog', d => { ultimoDialogo = d.message(); return dialogo === 'accept' ? d.accept() : d.dismiss(); });
+  const filasEsperadas = (n) => p.waitForFunction((k) => document.querySelectorAll('tbody tr[data-pedido]').length === k, n);
 
   try {
     seccion('Demo: lista');
@@ -208,15 +210,26 @@ async function crearModeloYDuplicar(p, nombre) {
     check('el pedido con alerta aparece arriba', numeros[0] === '1003', numeros.join(','));
     const alerta = await p.locator('tr[data-pedido="1003"]').innerText();
     check('la alerta se explica en lenguaje simple', /Revisar/.test(alerta) && /no coincide con el total/.test(alerta) && !/monto_distinto/.test(alerta), alerta);
+    check('no hay botón "Ver más" con una sola página', await p.locator('#ver-mas').isHidden());
     await p.getByLabel('Estado', { exact: true }).selectOption('arrepentido');
+    await filasEsperadas(1);
     check('el filtro por estado funciona', await p.locator('tbody tr[data-pedido]').count() === 1);
     await p.getByLabel('Estado', { exact: true }).selectOption('todos');
+    await filasEsperadas(5);
     await p.getByLabel('Buscar', { exact: true }).fill('romero');
-    check('la búsqueda encuentra por nombre', await p.locator('tbody tr[data-pedido]').count() === 1 && (await p.locator('tbody').innerText()).includes('1005'));
+    await filasEsperadas(1);
+    check('la búsqueda encuentra por nombre', (await p.locator('tbody').innerText()).includes('1005'));
     await p.getByLabel('Buscar', { exact: true }).fill('juan.perez@');
-    check('la búsqueda encuentra por email', (await p.locator('tbody tr[data-pedido]').count()) === 1);
+    await filasEsperadas(1);
+    check('la búsqueda encuentra por email', (await p.locator('tbody').innerText()).includes('1002'));
     await p.getByLabel('Buscar', { exact: true }).fill('1004');
-    check('la búsqueda encuentra por número', (await p.locator('tbody tr[data-pedido]').count()) === 1);
+    await filasEsperadas(1);
+    check('la búsqueda encuentra por número', (await p.locator('tbody').innerText()).includes('1004'));
+    await p.getByLabel('Buscar', { exact: true }).fill('zzzz');
+    await p.waitForSelector('[data-vacio]');
+    check('sin resultados dice que no encontró', /No encontramos pedidos/.test(await p.locator('[data-vacio]').innerText()));
+    await p.getByLabel('Buscar', { exact: true }).fill('');
+    await filasEsperadas(5);
     await p.locator('tr[data-pedido="1004"]').getByRole('link', { name: '#1004' }).click();
     await p.waitForSelector('h1:has-text("Pedido #1004")');
     const arr = await p.locator('[data-arrepentimiento]').innerText();
@@ -230,6 +243,8 @@ async function crearModeloYDuplicar(p, nombre) {
     check('un pendiente solo puede pasar a Pagado (o cancelarse)', await p.getByRole('button', { name: /Pasar a/ }).count() === 1 && await p.getByRole('button', { name: 'Pasar a Pagado' }).count() === 1);
     await p.getByRole('button', { name: 'Pasar a Pagado' }).click();
     await p.waitForSelector('text=El pedido pasó a "Pagado"');
+    check('pasar a pagado pide confirmar con el total y avisa lo de la tarjeta', ultimoDialogo.includes('$920.000') && ultimoDialogo.includes('Los pagos con tarjeta se confirman solos cuando Nave avisa; marcalo a mano solo si verificaste el cobro.'), ultimoDialogo);
+    check('el detalle dice que el pago se marcó a mano', /Pago marcado a mano/.test(await p.locator('[data-pago-manual]').innerText()));
     check('ahora el siguiente paso es En fabricación', await p.getByRole('button', { name: 'Pasar a En fabricación' }).count() === 1);
     dialogo = 'dismiss';
     await p.getByRole('button', { name: 'Cancelar pedido' }).click();
@@ -247,9 +262,18 @@ async function crearModeloYDuplicar(p, nombre) {
     check('un entregado ya no se puede mover', await p.getByRole('button', { name: /Pasar a|Cancelar pedido/ }).count() === 0);
     await p.goto(BASE + 'admin/index.html#pedido/demo-p-1003');
     await p.waitForSelector('[data-alerta]');
+    dialogo = 'dismiss';
+    await p.getByRole('button', { name: 'Ya lo revisé' }).click();
+    await p.waitForTimeout(200);
+    check('revisar pide confirmar y muestra el texto de la alerta', ultimoDialogo.includes('no coincide con el total del pedido') && await p.locator('[data-alerta]').count() === 1, ultimoDialogo);
+    dialogo = 'accept';
     await p.getByRole('button', { name: 'Ya lo revisé' }).click();
     await p.waitForSelector('text=Marcaste el aviso como revisado');
-    check('se puede marcar la alerta como revisada', await p.locator('[data-alerta]').count() === 0);
+    check('la alerta revisada ya no es roja', await p.locator('[data-alerta]').count() === 0);
+    const rev = await p.locator('[data-alerta-revisada]').innerText();
+    check('queda el aviso "Alerta revisada el…" con el texto original', /Alerta revisada el/.test(rev) && /no coincide con el total/.test(rev), rev);
+    const guardadoRev = await p.evaluate(() => JSON.parse(localStorage.getItem('dem-admin-v1')).pedidos.find((x) => x.numero === 1003));
+    check('la alerta no se borra de los datos: queda con fecha y quién', guardadoRev.alerta === 'monto_distinto' && !!guardadoRev.alertaRevisadaEn && !!guardadoRev.alertaRevisadaPor);
     await p.goto(BASE + 'admin/index.html#pedidos');
     await p.waitForSelector('tbody tr[data-pedido]');
     check('después de revisarla, el pedido ya no sube arriba', (await p.locator('tbody tr[data-pedido]').first().getAttribute('data-pedido')) !== '1003');
@@ -382,7 +406,8 @@ async function crearModeloYDuplicar(p, nombre) {
       await q.waitForSelector('h1:has-text("Pedidos")');
       check('Supabase: la lista de pedidos carga', await q.locator('[role=alert]').count() === 0);
       const hayPedidos = await q.locator('tbody tr[data-pedido]').count();
-      check('Supabase: la lista muestra pedidos (los de e2e-pago, si ya corrió)', hayPedidos >= 0);
+      const vacio = await q.locator('[data-vacio]').count();
+      check('Supabase: la lista muestra filas de pedidos o el mensaje de que no hay', hayPedidos > 0 || vacio === 1, `filas=${hayPedidos} vacio=${vacio}`);
       if (hayPedidos) {
         await q.locator('tbody tr[data-pedido] a').first().click();
         await q.waitForSelector('h1:has-text("Pedido #")');

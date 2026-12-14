@@ -40,10 +40,21 @@ export function textoAlerta(codigo) {
   return TEXTOS_ALERTA[codigo] ?? `Aviso del sistema: ${codigo}. Revisá este pedido.`;
 }
 
-// Con alerta primero; dentro de cada grupo, el más nuevo arriba.
+// Alerta que todavía nadie revisó (las revisadas se conservan pero ya no llaman la atención).
+export const alertaPendiente = (p) => !!p.alerta && !p.alertaRevisadaEn;
+
+export const AVISO_TARJETA = 'Los pagos con tarjeta se confirman solos cuando Nave avisa; marcalo a mano solo si verificaste el cobro.';
+
+// Texto del confirm() antes de marcar un pedido como pagado a mano. `total` ya viene formateado.
+export function textoConfirmarPago(p, totalTexto) {
+  return `¿Confirmás que recibiste ${totalTexto} del pedido #${p.numero}?`
+    + (p.medio === 'tarjeta' ? `\n\n${AVISO_TARJETA}` : '');
+}
+
+// Con alerta sin revisar primero; dentro de cada grupo, el más nuevo arriba.
 export function ordenarPedidos(pedidos) {
   return pedidos.slice().sort((a, b) =>
-    (b.alerta ? 1 : 0) - (a.alerta ? 1 : 0) || String(b.creadoEn).localeCompare(String(a.creadoEn)) || b.numero - a.numero);
+    (alertaPendiente(b) ? 1 : 0) - (alertaPendiente(a) ? 1 : 0) || String(b.creadoEn).localeCompare(String(a.creadoEn)) || b.numero - a.numero);
 }
 
 const sinTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

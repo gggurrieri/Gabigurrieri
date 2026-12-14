@@ -49,6 +49,8 @@ export function pedidoDesdeFila(f, arrepentimiento = null) {
     items: f.items ?? [], subtotal: f.subtotal, envio: f.envio, descuento: f.descuento, total: f.total,
     pagoRef: f.pago_ref ?? null, alerta: f.alerta ?? null, resultadoPago: f.resultado_pago ?? null,
     entregadoEn: f.entregado_en ?? null, creadoEn: f.creado_en, arrepentimiento,
+    alertaRevisadaEn: f.alerta_revisada_en ?? null, alertaRevisadaPor: f.alerta_revisada_por ?? null,
+    pagoManualEn: f.pago_manual_en ?? null, pagoManualPor: f.pago_manual_por ?? null,
   };
 }
 export const arrepentimientoDesdeFila = (a) => ({
@@ -61,6 +63,8 @@ export function consultaDesdeFila(f) {
     fotoPath: f.foto_path ?? null, estado: f.estado, creadoEn: f.creado_en,
   };
 }
+const SELECT_PEDIDO = '*, arrepentimientos(*)';
+const limpiarBusqueda = (q) => String(q ?? '').replace(/[,()*%\\:]/g, ' ').trim();
 const filaZona = (z) => ({ id: z.id, nombre: z.nombre.trim(), cp_desde: z.cpDesde, cp_hasta: z.cpHasta, costo: z.costo, plazo_dias: z.plazoDias });
 
 export function crearDatosAdminSupabase(cliente) {
@@ -73,10 +77,16 @@ export function crearDatosAdminSupabase(cliente) {
     return fila ? modeloDesdeFila(fila) : null;
   }
   async function pedidoPorId(id) {
-    const fila = comprobar(await cliente.from('pedidos').select('*').eq('id', id).maybeSingle());
+    const fila = comprobar(await cliente.from('pedidos').select(SELECT_PEDIDO).eq('id', id).maybeSingle());
     if (!fila) return null;
-    const arr = comprobar(await cliente.from('arrepentimientos').select('*').eq('pedido_id', id));
-    return pedidoDesdeFila(fila, arr?.[0] ? arrepentimientoDesdeFila(arr[0]) : null);
+    return pedidoDesdeEmbebido(fila);
+  }
+  const pedidoDesdeEmbebido = (f) => pedidoDesdeFila(f, f.arrepentimientos?.[0] ? arrepentimientoDesdeFila(f.arrepentimientos[0]) : null);
+  async function emailActual() {
+    try {
+      const { data } = await cliente.auth.getSession();
+      return data?.session?.user?.email ?? null;
+    } catch { return null; }
   }
   return {
     modo: 'supabase',
@@ -164,28 +174,50 @@ export function crearDatosAdminSupabase(cliente) {
       if (!filas?.length) throw new Error('sin_permiso');
     },
     // ───── Pedidos ─────
-    async listarPedidos() {
-      const filas = comprobar(await cliente.from('pedidos').select('*').order('creado_en', { ascending: false }));
-      if (!filas.length) return [];
-      const arr = comprobar(await cliente.from('arrepentimientos').select('*').in('pedido_id', filas.map((f) => f.id)));
-      const porPedido = new Map((arr ?? []).map((a) => [a.pedido_id, arrepentimientoDesdeFila(a)]));
-      return filas.map((f) => pedidoDesdeFila(f, porPedido.get(f.id) ?? null));
+    // Una página de `tamano` pedidos (más nuevos primero), con el arrepentimiento embebido: una sola consulta, sin
+    // listas de ids. Pide uno de más para saber si hay otra página. Filtros en el servidor.
+    async listarPedidos({ estado = 'todos', q = '', pagina = 0, tamano = 50 } = {}) {
+      let consulta = cliente.from('pedidos').select(SELECT_PEDIDO).order('creado_en', { ascending: false });
+      if (estado && estado !== 'todos') consulta = consulta.eq('estado', estado);
+      const t = limpiarBusqueda(q).replace(/^#/, '');
+      if (t) {
+        const campos = [`cliente->>nombre.ilike.*${t}*`, `cliente->>email.ilike.*${t}*`];
+        if (/^\d{1,9}$/.test(t)) campos.unshift(`numero.eq.${t}`);
+        consulta = consulta.or(campos.join(','));
+      }
+      const filas = comprobar(await consulta.range(pagina * tamano, pagina * tamano + tamano));
+      return { pedidos: filas.slice(0, tamano).map(pedidoDesdeEmbebido), hayMas: filas.length > tamano };
+    },
+    // Alertas que nadie revisó: siempre se piden aparte para que no queden escondidas en otra página.
+    async listarAlertasPendientes() {
+      const filas = comprobar(await cliente.from('pedidos').select(SELECT_PEDIDO)
+        .not('alerta', 'is', null).is('alerta_revisada_en', null).order('creado_en', { ascending: false }).limit(100));
+      return filas.map(pedidoDesdeEmbebido);
     },
     obtenerPedido: (id) => pedidoPorId(id),
-    // `cambios`: { estado } (solo el paso siguiente o cancelado) y/o { alerta: null }. El update lleva la
-    // condición `estado = <el que leímos>`: si el webhook de pago movió el pedido en el medio, no pisa nada.
+    // `cambios`: { estado } (solo el paso siguiente o cancelado) y/o { revisarAlerta: '<código que vio el admin>' }.
+    // Marcar la alerta como revisada no la borra (guarda quién y cuándo) y solo vale si sigue siendo esa alerta y sin
+    // revisar. El update lleva además `estado = <el que leímos>`: si el webhook movió el pedido, no pisa nada.
     async actualizarPedido(id, cambios) {
-      if ('alerta' in cambios && cambios.alerta !== null) throw new Error('datos_invalidos');
-      const actual = comprobar(await cliente.from('pedidos').select('id, estado').eq('id', id).maybeSingle());
+      if ('alerta' in cambios) throw new Error('datos_invalidos');
+      const actual = comprobar(await cliente.from('pedidos').select('id, estado, alerta, alerta_revisada_en').eq('id', id).maybeSingle());
       if (!actual) throw new Error('no_encontrado');
       const campos = {};
+      const ahora = new Date().toISOString();
       if (cambios.estado !== undefined) {
         if (!esTransicionValida(actual.estado, cambios.estado)) throw new Error('transicion_invalida');
         campos.estado = cambios.estado;
-        if (cambios.estado === 'entregado') campos.entregado_en = new Date().toISOString();
+        if (cambios.estado === 'entregado') campos.entregado_en = ahora;
+        if (cambios.estado === 'pagado') { campos.pago_manual_en = ahora; campos.pago_manual_por = await emailActual(); }
       }
-      if ('alerta' in cambios) campos.alerta = null;
-      const filas = comprobar(await cliente.from('pedidos').update(campos).eq('id', id).eq('estado', actual.estado).select('id'));
+      const revisa = cambios.revisarAlerta !== undefined;
+      if (revisa) {
+        if (!actual.alerta || actual.alerta_revisada_en || actual.alerta !== cambios.revisarAlerta) throw new Error('pedido_modificado');
+        campos.alerta_revisada_en = ahora; campos.alerta_revisada_por = await emailActual();
+      }
+      let consulta = cliente.from('pedidos').update(campos).eq('id', id).eq('estado', actual.estado);
+      if (revisa) consulta = consulta.eq('alerta', cambios.revisarAlerta).is('alerta_revisada_en', null);
+      const filas = comprobar(await consulta.select('id'));
       if (!filas?.length) throw new Error('pedido_modificado');
       return pedidoPorId(id);
     },

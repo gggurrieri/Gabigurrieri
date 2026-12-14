@@ -435,3 +435,17 @@ test('estado-pedido: OPTIONS 204 y POST 405', async () => {
   assert.equal((await manejarEstado(new Request('https://f.test/x', { method: 'OPTIONS' }), deps)).status, 204);
   assert.equal((await manejarEstado(new Request('https://f.test/x', { method: 'POST', body: '{}' }), deps)).status, 405);
 });
+
+test('webhook: una alerta nueva borra la marca de "revisada" de la anterior; sin alerta nueva la marca se conserva', async () => {
+  const deps = crearDeps();
+  const { pedido } = await pedidoConTarjeta(deps);
+  await manejarWebhook(await aviso({ eventoId: 'e1', pagoRef: pedido.pago_ref, resultado: 'aprobado', monto: 920000 }), deps);
+  Object.assign(pedido, { alerta: 'monto_distinto', alerta_revisada_en: '2026-12-14T10:00:00Z', alerta_revisada_por: 'admin@dem.com' });
+  await manejarWebhook(await aviso({ eventoId: 'e0', pagoRef: pedido.pago_ref, resultado: 'rechazado', monto: 920000 }), deps);
+  assert.equal(pedido.alerta_revisada_en, '2026-12-14T10:00:00Z', 'un aviso sin alerta nueva no toca la revisión');
+  pedido.pago_ref = 'sim_otro_pago';
+  await manejarWebhook(await aviso({ eventoId: 'e2', pagoRef: 'sim_otro_pago', resultado: 'aprobado', monto: 920000 }), deps);
+  assert.equal(pedido.alerta, 'pago_duplicado');
+  assert.equal(pedido.alerta_revisada_en, null);
+  assert.equal(pedido.alerta_revisada_por, null);
+});

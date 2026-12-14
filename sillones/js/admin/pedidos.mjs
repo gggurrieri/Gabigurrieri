@@ -3,8 +3,10 @@ import { h, vaciar } from './dom.mjs';
 import { decir } from './avisos.mjs';
 import { formatoPesos } from '../../lib/precio.mjs';
 import {
-  ETIQUETAS_ESTADO, AVISO_DEVOLUCION, proximoEstado, puedeCancelar, textoAlerta, ordenarPedidos, filtrarPedidos,
+  ETIQUETAS_ESTADO, AVISO_DEVOLUCION, proximoEstado, puedeCancelar, textoAlerta, alertaPendiente, textoConfirmarPago,
 } from './pedidos-logica.mjs';
+
+const TAMANO_PAGINA = 50;
 
 const fecha = (iso) => (iso ? new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—');
 const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
@@ -12,42 +14,68 @@ const MEDIOS = { tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
 const claseEstado = (e) => (['entregado', 'pagado', 'en_fabricacion', 'enviado'].includes(e) ? 'estado--si' : 'estado--no');
 
 // ───────── Lista ─────────
+function filaPedido(p) {
+  const pendiente = alertaPendiente(p);
+  return h('tr', { 'data-pedido': p.numero, class: pendiente ? 'fila--alerta' : null },
+    h('td', {}, h('a', { href: `#pedido/${p.id}` }, `#${p.numero}`)),
+    h('td', {}, fecha(p.creadoEn)),
+    h('td', {}, p.cliente?.nombre ?? '—'),
+    h('td', {}, h('span', { class: `estado ${claseEstado(p.estado)}` }, ETIQUETAS_ESTADO[p.estado] ?? p.estado),
+      pendiente ? h('div', { class: 'marca-alerta', role: 'note' }, h('strong', {}, '⚠ Revisar: '), textoAlerta(p.alerta)) : null,
+      p.alerta && !pendiente ? h('div', { class: 'ayuda' }, `Alerta revisada el ${fecha(p.alertaRevisadaEn)}`) : null),
+    h('td', {}, formatoPesos(p.total)),
+    h('td', { class: 'acciones' }, h('a', { class: 'btn btn--chico', href: `#pedido/${p.id}` }, 'Ver')));
+}
+
 export async function pantallaPedidos(ctx) {
   const { datos, raiz } = ctx;
-  const pedidos = ordenarPedidos(await datos.listarPedidos());
   const cuerpo = h('tbody');
-  const buscar = h('input', { id: 'buscar-pedido', type: 'search', placeholder: 'Número, nombre o email…', 'aria-label': 'Buscar', oninput: dibujar });
-  const estado = h('select', { id: 'filtro-estado', 'aria-label': 'Estado', onchange: dibujar },
+  const mensaje = h('div', { class: 'mensajes' });
+  const masBoton = h('button', { type: 'button', class: 'btn', id: 'ver-mas', hidden: true, onclick: () => cargar(false) }, 'Ver más pedidos');
+  const buscar = h('input', { id: 'buscar-pedido', type: 'search', placeholder: 'Número, nombre o email…', 'aria-label': 'Buscar', oninput: () => cargar(true) });
+  const estado = h('select', { id: 'filtro-estado', 'aria-label': 'Estado', onchange: () => cargar(true) },
     h('option', { value: 'todos' }, 'Todos los estados'),
     Object.entries(ETIQUETAS_ESTADO).map(([k, v]) => h('option', { value: k }, v)));
+  let pagina = 0, token = 0, vistos = 0, enAlertas = new Set();
 
-  function dibujar() {
-    vaciar(cuerpo);
-    const visibles = filtrarPedidos(pedidos, { estado: estado.value, q: buscar.value });
-    for (const p of visibles) {
-      cuerpo.append(h('tr', { 'data-pedido': p.numero, class: p.alerta ? 'fila--alerta' : null },
-        h('td', {}, h('a', { href: `#pedido/${p.id}` }, `#${p.numero}`)),
-        h('td', {}, fecha(p.creadoEn)),
-        h('td', {}, p.cliente?.nombre ?? '—'),
-        h('td', {}, h('span', { class: `estado ${claseEstado(p.estado)}` }, ETIQUETAS_ESTADO[p.estado] ?? p.estado),
-          p.alerta ? h('div', { class: 'marca-alerta', role: 'note' }, h('strong', {}, '⚠ Revisar: '), textoAlerta(p.alerta)) : null),
-        h('td', {}, formatoPesos(p.total)),
-        h('td', { class: 'acciones' }, h('a', { class: 'btn btn--chico', href: `#pedido/${p.id}` }, 'Ver'))));
-    }
-    if (!visibles.length) {
-      cuerpo.append(h('tr', {}, h('td', { colspan: 6, class: 'vacio' },
-        pedidos.length ? 'No encontramos pedidos con ese filtro.' : 'Todavía no hay pedidos.')));
+  // Con filtro o búsqueda activos se ve solo el resultado; sin filtro, las alertas sin revisar van siempre arriba
+  // (se piden aparte, así no se esconden en otra página).
+  async function cargar(desdeCero) {
+    const mio = ++token;
+    if (desdeCero) { pagina = 0; vistos = 0; }
+    else pagina += 1;
+    const filtrando = estado.value !== 'todos' || buscar.value.trim() !== '';
+    try {
+      const [alertas, r] = await Promise.all([
+        desdeCero ? (filtrando ? [] : datos.listarAlertasPendientes()) : null,
+        datos.listarPedidos({ estado: estado.value, q: buscar.value, pagina, tamano: TAMANO_PAGINA }),
+      ]);
+      if (mio !== token) return;
+      if (desdeCero) { vaciar(cuerpo); enAlertas = new Set(alertas.map((p) => p.id)); alertas.forEach((p) => cuerpo.append(filaPedido(p))); }
+      const resto = r.pedidos.filter((p) => !enAlertas.has(p.id));
+      resto.forEach((p) => cuerpo.append(filaPedido(p)));
+      vistos += resto.length;
+      masBoton.hidden = !r.hayMas;
+      cuerpo.querySelector('.vacio')?.closest('tr')?.remove();
+      if (!cuerpo.children.length) {
+        cuerpo.append(h('tr', {}, h('td', { colspan: 6, class: 'vacio', 'data-vacio': true }, filtrando ? 'No encontramos pedidos con ese filtro.' : 'Todavía no hay pedidos.')));
+      }
+      decir(mensaje, 'ok', '');
+    } catch (err) {
+      if (mio === token) decir(mensaje, 'error', ctx.textoError(err));
     }
   }
 
   vaciar(raiz).append(
     h('div', { class: 'titulo-fila' }, h('h1', {}, 'Pedidos')),
     h('div', { class: 'filtros' }, h('label', { class: 'buscador' }, 'Buscar un pedido', buscar), h('label', {}, 'Estado', estado)),
-    h('div', { class: 'tabla-scroll' },
+    mensaje,
+    h('div', { class: 'tabla-scroll', id: 'lista-pedidos' },
       h('table', { class: 'tabla' },
         h('thead', {}, h('tr', {}, ['Pedido', 'Fecha', 'Cliente', 'Estado', 'Total', ''].map((t) => h('th', { scope: 'col' }, t)))),
-        cuerpo)));
-  dibujar();
+        cuerpo)),
+    masBoton);
+  await cargar(true);
 }
 
 // ───────── Detalle ─────────
@@ -70,7 +98,14 @@ export async function pantallaPedido(ctx, id) {
       decir(mensaje, 'error', ctx.textoError(err));
     }
   }
-  const avanzar = (sig) => cambiar({ estado: sig }, `Guardado ✓ El pedido pasó a "${ETIQUETAS_ESTADO[sig]}".`);
+  const avanzar = (sig) => {
+    if (sig === 'pagado' && !confirm(textoConfirmarPago(p, formatoPesos(p.total)))) return;
+    cambiar({ estado: sig }, `Guardado ✓ El pedido pasó a "${ETIQUETAS_ESTADO[sig]}".`);
+  };
+  const revisar = () => {
+    if (!confirm(`${textoAlerta(p.alerta)}\n\n¿Ya lo revisaste y resolviste? La alerta no se borra: queda anotado que la revisaste vos, con la fecha.`)) return;
+    cambiar({ revisarAlerta: p.alerta }, 'Guardado ✓ Marcaste el aviso como revisado.');
+  };
   const cancelar = () => {
     if (!confirm(`¿Cancelar el pedido #${p.numero}? Si el cliente ya pagó, después tenés que devolverle el dinero. No se puede deshacer.`)) return;
     cambiar({ estado: 'cancelado' }, 'Guardado ✓ El pedido quedó cancelado.');
@@ -82,9 +117,11 @@ export async function pantallaPedido(ctx, id) {
     const sig = proximoEstado(p.estado);
     const c = p.cliente ?? {}, e = p.entrega ?? {};
     vaciar(contenido).append(
-      p.alerta ? h('div', { class: 'aviso aviso--error marca-alerta', role: 'alert', 'data-alerta': p.alerta },
+      alertaPendiente(p) ? h('div', { class: 'aviso aviso--error marca-alerta', role: 'alert', 'data-alerta': p.alerta },
         h('strong', {}, '⚠ Revisar este pedido. '), textoAlerta(p.alerta), ' ',
-        h('button', { type: 'button', class: 'btn btn--chico', onclick: () => cambiar({ alerta: null }, 'Guardado ✓ Marcaste el aviso como revisado.') }, 'Ya lo revisé')) : null,
+        h('button', { type: 'button', class: 'btn btn--chico', onclick: revisar }, 'Ya lo revisé')) : null,
+      p.alerta && p.alertaRevisadaEn ? h('div', { class: 'aviso', 'data-alerta-revisada': p.alerta },
+        `Alerta revisada el ${fechaHora(p.alertaRevisadaEn)}${p.alertaRevisadaPor ? ` por ${p.alertaRevisadaPor}` : ''}. Era: ${textoAlerta(p.alerta)}`) : null,
       p.estado === 'arrepentido' ? h('div', { class: 'aviso aviso--ok', 'data-arrepentimiento': true },
         h('p', {}, 'El cliente usó el Botón de Arrepentimiento. Código: ', h('strong', {}, p.arrepentimiento?.codigo ?? '(sin código)')),
         p.arrepentimiento?.fueraDePlazo ? h('p', {}, 'Lo pidió fuera del plazo de 10 días: hay que analizar el caso.') : null,
@@ -94,6 +131,7 @@ export async function pantallaPedido(ctx, id) {
         h('h2', {}, 'Estado'),
         h('p', {}, h('span', { class: `estado ${claseEstado(p.estado)}`, 'data-estado': p.estado }, ETIQUETAS_ESTADO[p.estado] ?? p.estado),
           p.entregadoEn ? h('span', { class: 'ayuda', 'data-entregado': p.entregadoEn }, ` Entregado el ${fechaHora(p.entregadoEn)}`) : null),
+        p.pagoManualEn ? h('p', { class: 'ayuda', 'data-pago-manual': true }, `Pago marcado a mano el ${fechaHora(p.pagoManualEn)}${p.pagoManualPor ? ` por ${p.pagoManualPor}` : ''}.`) : null,
         h('div', { class: 'barra-acciones barra-acciones--fija' },
           sig ? h('button', { type: 'button', class: 'btn btn--primario', onclick: () => avanzar(sig) }, `Pasar a ${ETIQUETAS_ESTADO[sig]}`) : null,
           puedeCancelar(p.estado) ? h('button', { type: 'button', class: 'btn btn--peligro', onclick: cancelar }, 'Cancelar pedido') : null),

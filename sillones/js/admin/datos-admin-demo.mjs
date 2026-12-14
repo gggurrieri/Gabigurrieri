@@ -1,7 +1,7 @@
 // Datos del panel en modo demostración: todo queda en localStorage['dem-admin-v1'].
 // Misma interfaz que datos-admin-supabase.mjs. Sin login.
 import { validarModelo, validarParaPublicar } from '../../lib/modelos-admin.mjs';
-import { esTransicionValida } from './pedidos-logica.mjs';
+import { esTransicionValida, filtrarPedidos, ordenarPedidos, alertaPendiente } from './pedidos-logica.mjs';
 import { ESTADOS_CONSULTA } from './consultas-logica.mjs';
 import { validarZonas } from './envios-logica.mjs';
 import { validarContenido } from './contenido-logica.mjs';
@@ -111,23 +111,38 @@ export function crearDatosAdminDemo(json, { storage = globalThis.localStorage, b
       escribir(estado);
     },
     // ───── Pedidos ─────
-    async listarPedidos() { return copiar(leer().pedidos); },
+    // Misma interfaz que Supabase: una página de `tamano` pedidos (más nuevos primero) con filtros; `hayMas`
+    // dice si queda otra página. Las alertas sin revisar se piden aparte (listarAlertasPendientes).
+    async listarPedidos({ estado = 'todos', q = '', pagina = 0, tamano = 50 } = {}) {
+      const todos = filtrarPedidos(leer().pedidos, { estado, q })
+        .sort((a, b) => String(b.creadoEn).localeCompare(String(a.creadoEn)) || b.numero - a.numero);
+      return { pedidos: copiar(todos.slice(pagina * tamano, (pagina + 1) * tamano)), hayMas: todos.length > (pagina + 1) * tamano };
+    },
+    async listarAlertasPendientes() {
+      return copiar(ordenarPedidos(leer().pedidos.filter(alertaPendiente)));
+    },
     async obtenerPedido(id) {
       const p = leer().pedidos.find((x) => x.id === id);
       return p ? copiar(p) : null;
     },
-    // `cambios`: { estado } (solo siguiente paso o cancelado) y/o { alerta: null } (marcarla como revisada).
+    // `cambios`: { estado } (solo siguiente paso o cancelado) y/o { revisarAlerta: '<código que vio el admin>' }.
+    // Marcar una alerta como revisada no la borra: guarda cuándo y quién. Pasar a pagado deja constancia de que fue a mano.
     async actualizarPedido(id, cambios) {
       const estado = leer();
       const p = estado.pedidos.find((x) => x.id === id);
       if (!p) throw new Error('no_encontrado');
-      if ('alerta' in cambios && cambios.alerta !== null) throw new Error('datos_invalidos');
+      if ('alerta' in cambios) throw new Error('datos_invalidos');       // la alerta nunca se borra desde el panel
+      const ahora = new Date().toISOString();
+      if (cambios.revisarAlerta !== undefined) {
+        if (!p.alerta || p.alertaRevisadaEn || p.alerta !== cambios.revisarAlerta) throw new Error('pedido_modificado');
+        p.alertaRevisadaEn = ahora; p.alertaRevisadaPor = 'demostración';
+      }
       if (cambios.estado !== undefined) {
         if (!esTransicionValida(p.estado, cambios.estado)) throw new Error('transicion_invalida');
         p.estado = cambios.estado;
-        if (cambios.estado === 'entregado') p.entregadoEn = new Date().toISOString();
+        if (cambios.estado === 'entregado') p.entregadoEn = ahora;
+        if (cambios.estado === 'pagado') { p.pagoManualEn = ahora; p.pagoManualPor = 'demostración'; }
       }
-      if ('alerta' in cambios) p.alerta = null;
       escribir(estado);
       return copiar(p);
     },

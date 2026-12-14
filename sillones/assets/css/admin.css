@@ -96,3 +96,4 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--tinta); }
 .texto-largo { white-space: pre-wrap; background: var(--fondo); padding: 12px; margin: 16px 0 0; border: 1px solid var(--linea); }
 .consulta__foto { max-width: 360px; width: 100%; margin-top: 12px; border: 1px solid var(--linea); }
 .pregunta { border: 1px solid var(--linea); padding: 12px; display: grid; gap: 10px; margin-bottom: 12px; background: var(--fondo); }
+[hidden] { display: none !important; }

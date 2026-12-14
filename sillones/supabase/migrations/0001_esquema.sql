@@ -106,6 +106,13 @@ create table public.pedidos (
   total int not null check (total >= 0),
   pago_ref text,
   alerta text,
+  -- El panel marca una alerta como revisada sin borrarla (queda el texto original, cuándo y quién).
+  -- Cuando el webhook escribe una alerta nueva, estas dos columnas vuelven a null (ver lib/servidor-pago.mjs).
+  alerta_revisada_en timestamptz,
+  alerta_revisada_por text,
+  -- Cuándo y quién pasó el pedido a pagado a mano desde el panel (null si lo confirmó el aviso de pago).
+  pago_manual_en timestamptz,
+  pago_manual_por text,
   -- Último resultado informado por el proveedor mientras el pedido esperaba el pago (la página de
   -- gracias lo usa para decir "El pago no se aprobó"; un rechazo no cambia `estado`).
   resultado_pago text check (resultado_pago in ('aprobado', 'rechazado', 'pendiente')),

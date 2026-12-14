@@ -126,7 +126,7 @@ const nuevo2 = () => { const storage = memoria(); return { storage, datos: crear
 
 test('pedidos: se siembran 5 de ejemplo (pendiente, pagado, con alerta, arrepentido con código) y no se escribe nada al leer', async () => {
   const { datos, storage } = nuevo2();
-  const l = await datos.listarPedidos();
+  const l = (await datos.listarPedidos()).pedidos;
   assert.equal(l.length, 5);
   assert.ok(l.some((p) => p.estado === 'pendiente_pago'));
   assert.ok(l.some((p) => p.estado === 'pagado' && !p.alerta));
@@ -159,10 +159,43 @@ test('pedidos: cancelar con confirmación se permite en curso y no en arrepentid
   assert.equal((await datos.actualizarPedido('demo-p-1001', { estado: 'cancelado' })).estado, 'cancelado');
   await assert.rejects(datos.actualizarPedido('demo-p-1004', { estado: 'cancelado' }), /transicion_invalida/);
 });
-test('pedidos: marcar la alerta como revisada', async () => {
+test('pedidos: marcar la alerta como revisada NO la borra: guarda cuándo y quién', async () => {
   const { datos } = nuevo2();
-  assert.equal((await datos.actualizarPedido('demo-p-1003', { alerta: null })).alerta, null);
-  await assert.rejects(datos.actualizarPedido('demo-p-1003', { alerta: 'otra' }), /datos_invalidos/);
+  const p = await datos.actualizarPedido('demo-p-1003', { revisarAlerta: 'monto_distinto' });
+  assert.equal(p.alerta, 'monto_distinto');
+  assert.ok(p.alertaRevisadaEn); assert.ok(p.alertaRevisadaPor);
+  await assert.rejects(datos.actualizarPedido('demo-p-1003', { alerta: null }), /datos_invalidos/);
+  await assert.rejects(datos.actualizarPedido('demo-p-1003', { revisarAlerta: 'monto_distinto' }), /pedido_modificado/, 'ya estaba revisada');
+});
+test('pedidos: revisar con otra alerta de la que vio el admin → pedido_modificado', async () => {
+  const { datos } = nuevo2();
+  await assert.rejects(datos.actualizarPedido('demo-p-1003', { revisarAlerta: 'pago_duplicado' }), /pedido_modificado/);
+  await assert.rejects(datos.actualizarPedido('demo-p-1001', { revisarAlerta: 'monto_distinto' }), /pedido_modificado/, 'sin alerta');
+});
+test('pedidos: listarAlertasPendientes trae las sin revisar, aunque estén en otra página', async () => {
+  const { datos } = nuevo2();
+  assert.deepEqual((await datos.listarAlertasPendientes()).map((p) => p.numero), [1003]);
+  assert.deepEqual((await datos.listarPedidos({ tamano: 2, pagina: 1 })).pedidos.map((p) => p.numero).includes(1003), true);
+  await datos.actualizarPedido('demo-p-1003', { revisarAlerta: 'monto_distinto' });
+  assert.deepEqual(await datos.listarAlertasPendientes(), []);
+});
+test('pedidos: paginación (más nuevos primero) y filtros', async () => {
+  const { datos } = nuevo2();
+  const p0 = await datos.listarPedidos({ tamano: 2 });
+  assert.deepEqual(p0.pedidos.map((p) => p.numero), [1001, 1002]);
+  assert.equal(p0.hayMas, true);
+  const p2 = await datos.listarPedidos({ tamano: 2, pagina: 2 });
+  assert.deepEqual(p2.pedidos.map((p) => p.numero), [1005]);
+  assert.equal(p2.hayMas, false);
+  assert.deepEqual((await datos.listarPedidos({ estado: 'arrepentido' })).pedidos.map((p) => p.numero), [1004]);
+  assert.deepEqual((await datos.listarPedidos({ q: 'romero' })).pedidos.map((p) => p.numero), [1005]);
+});
+test('pedidos: pasar a pagado deja constancia de que fue a mano; los otros pasos no', async () => {
+  const { datos } = nuevo2();
+  const p = await datos.actualizarPedido('demo-p-1001', { estado: 'pagado' });
+  assert.ok(p.pagoManualEn); assert.ok(p.pagoManualPor);
+  const q = await datos.actualizarPedido('demo-p-1002', { estado: 'en_fabricacion' });
+  assert.ok(!q.pagoManualEn);
 });
 test('consultas: se siembran, se cambia el estado y persiste; foto firmada es null en demo', async () => {
   const { datos, storage } = nuevo2();

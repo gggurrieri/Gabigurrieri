@@ -65,3 +65,17 @@ test('filtrarPedidos por estado y por número, nombre o email (sin tildes)', () 
 test('aviso de devolución para arrepentidos', () => {
   assert.equal(AVISO_DEVOLUCION, 'Devolver el dinero desde el panel de Nave o por transferencia');
 });
+import { alertaPendiente, textoConfirmarPago, AVISO_TARJETA } from '../js/admin/pedidos-logica.mjs';
+test('alertaPendiente: solo cuenta la alerta que nadie revisó; las revisadas no suben en la lista', () => {
+  assert.equal(alertaPendiente({ alerta: 'pago_duplicado', alertaRevisadaEn: null }), true);
+  assert.equal(alertaPendiente({ alerta: 'pago_duplicado', alertaRevisadaEn: '2026-12-14T10:00:00Z' }), false);
+  assert.equal(alertaPendiente({ alerta: null }), false);
+  const l = ordenarPedidos([P(1), P(2, { alerta: 'monto_distinto', alertaRevisadaEn: '2026-12-14T10:00:00Z' }), P(3, { alerta: 'pago_duplicado' })]);
+  assert.deepEqual(l.map((p) => p.numero), [3, 2, 1]);
+});
+test('textoConfirmarPago: total siempre; advertencia solo con tarjeta', () => {
+  const t = textoConfirmarPago({ numero: 9, medio: 'tarjeta' }, '$920.000');
+  assert.match(t, /\$920\.000/); assert.ok(t.includes(AVISO_TARJETA));
+  assert.ok(!textoConfirmarPago({ numero: 9, medio: 'transferencia' }, '$1').includes('Nave'));
+  assert.equal(AVISO_TARJETA, 'Los pagos con tarjeta se confirman solos cuando Nave avisa; marcalo a mano solo si verificaste el cobro.');
+});
