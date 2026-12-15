@@ -48,3 +48,11 @@ test('geometría del chaise izquierda', () => {
   assert.deepEqual(body, { x: 75, y: 30, w: 80, h: 45 });
   assert.deepEqual(chaise, { x: 30, y: 30, w: 45, h: 80 });
 });
+test('la profundidad va en vertical dentro del margen (no se corta "90 cm")', () => {
+  for (const svg of [dibujoMedidas(e1, 'derecha'), dibujoMedidas(e1, 'izquierda'), dibujoMedidas(o3, null)]) {
+    const m = svg.match(/<text x="([\d.]+)" y="([\d.]+)"[^>]*transform="rotate\(-90 ([\d.]+) ([\d.]+)\)"[^>]*>(\d+) cm<\/text>/);
+    assert.ok(m, 'texto de profundidad rotado');
+    // Girado, el texto ocupa ~12 px de ancho: su borde izquierdo queda dentro del dibujo.
+    assert.ok(+m[1] - 12 >= 0 && +m[1] <= 30, `x=${m[1]}`);
+  }
+});

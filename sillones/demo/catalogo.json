@@ -83,7 +83,7 @@
       "material": "Pana",
       "descripcion": "Esquinero con chaise.",
       "plazoDias": 40,
-      "destacado": false,
+      "destacado": true,
       "publicado": true,
       "aMedida": false,
       "tieneOrientacion": true,
@@ -189,7 +189,7 @@
     {
       "material": "Lino",
       "plazoDias": 30,
-      "destacado": false,
+      "destacado": true,
       "publicado": true,
       "aMedida": false,
       "tieneOrientacion": false,
@@ -398,8 +398,8 @@
     "retiro_direccion": "[COMPLETAR: dirección de retiro]",
     "cbu_alias": "[COMPLETAR: alias CBU]",
     "contenido_inicio": {
-      "titulo": "Sillones y sofás hechos en Argentina",
-      "bajada": "Elegí modelo, tela y medidas. Fabricamos a pedido y llegamos a todo el Gran Buenos Aires."
+      "titulo": "Sillones hechos a pedido, a la medida de tu casa",
+      "bajada": "Elegí el modelo, la tela y las medidas. Lo fabricamos a pedido y te lo llevamos a tu casa."
     },
     "contenido_quienes_somos": "DEM — Hogar, deco y confort. Fabricamos sillones y sofás a pedido, con materiales seleccionados y entrega a domicilio. [COMPLETAR: historia de la marca]",
     "preguntas": [
@@ -429,6 +429,7 @@
       "cuit": "[COMPLETAR: CUIT]",
       "dataFiscalUrl": "[COMPLETAR: URL de Data Fiscal]",
       "dataFiscalQr": "[COMPLETAR: imagen QR de Data Fiscal]"
-    }
+    },
+    "foto_portada": "ambiente.svg"
   }
 }

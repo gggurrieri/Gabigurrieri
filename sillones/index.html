@@ -4,20 +4,68 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Inicio — DEM Hogar, deco y confort</title>
+<meta name="description" content="Sillones y sofás fabricados a pedido en Argentina. Elegí modelo, tela y medidas.">
 <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/cormorant-garamond.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/css/tienda.css">
 </head>
-<body>
+<body class="pagina-inicio">
 <main id="contenido">
   <section class="hero" id="hero" aria-labelledby="titulo-inicio">
-    <div class="hero__foto" id="hero-foto"></div>
-    <div class="hero__texto"><h1 id="titulo-inicio">&nbsp;</h1><p id="hero-bajada"></p><a class="boton" href="productos.html">Ver productos</a></div>
+    <div class="hero__foto" id="hero-foto" aria-hidden="true"></div>
+    <div class="hero__velo" aria-hidden="true"></div>
+    <div class="hero__marca" aria-hidden="true" data-parallax>DEM</div>
+    <div class="contenedor hero__contenido">
+      <p class="hero__ceja">Sillones y sofás · Hechos a pedido</p>
+      <h1 id="titulo-inicio">&nbsp;</h1>
+      <p id="hero-bajada" class="hero__bajada"></p>
+      <div class="hero__acciones">
+        <a class="boton boton--claro" href="productos.html">Ver la colección</a>
+        <a class="enlace-flecha" href="#proceso">Cómo trabajamos</a>
+      </div>
+    </div>
+    <a class="hero__scroll" href="#coleccion" aria-label="Bajar a la colección"><span></span></a>
   </section>
-  <section class="contenedor seccion" aria-labelledby="t-dest">
-    <h2 id="t-dest">Destacados</h2>
-    <ul class="grilla" id="destacados"><li class="cargando">Cargando…</li></ul>
+
+  <div class="cinta" aria-hidden="true">
+    <div class="cinta__pista" id="cinta"></div>
+  </div>
+
+  <section class="contenedor seccion coleccion" id="coleccion" aria-labelledby="t-dest">
+    <header class="seccion__cabeza" data-revelar>
+      <p class="ceja">Colección</p>
+      <h2 id="t-dest">Piezas para quedarse</h2>
+      <a class="enlace-flecha" href="productos.html">Ver todos los modelos</a>
+    </header>
+    <ul class="grilla grilla--editorial" id="destacados"><li class="cargando">Cargando…</li></ul>
   </section>
+
+  <section class="proceso" id="proceso" aria-labelledby="t-proceso">
+    <div class="contenedor proceso__grid">
+      <header class="proceso__cabeza" data-revelar>
+        <p class="ceja">Cómo trabajamos</p>
+        <h2 id="t-proceso">Cada sillón empieza <em>cuando lo pedís</em></h2>
+        <p>No tenemos depósitos llenos: fabricamos cada pieza para una casa en particular.</p>
+      </header>
+      <ol class="proceso__pasos">
+        <li data-revelar><span class="proceso__n">01</span><h3>Elegís el modelo</h3><p>Sofás, esquineros y sillones, con las medidas y el plano de cada opción.</p></li>
+        <li data-revelar><span class="proceso__n">02</span><h3>Elegís tela y color</h3><p>Cada modelo tiene sus telas y colores. Si tu espacio es especial, lo cotizamos a medida.</p></li>
+        <li data-revelar><span class="proceso__n">03</span><h3>Lo fabricamos</h3><p>Empezamos a fabricarlo cuando confirmás el pedido, en el plazo que figura en cada producto.</p></li>
+        <li data-revelar><span class="proceso__n">04</span><h3>Te lo llevamos</h3><p>Coordinamos la entrega con vos y te acompañamos después con la garantía.</p></li>
+      </ol>
+    </div>
+  </section>
+
   <section class="seccion--hueso"><div class="contenedor"><ul class="confianza" data-confianza id="confianza"></ul></div></section>
+
+  <section class="cierre" aria-labelledby="t-cierre">
+    <div class="contenedor cierre__contenido" data-revelar>
+      <h2 id="t-cierre">¿Tu living tiene <em>otra medida?</em></h2>
+      <p>Contanos el espacio y te armamos una propuesta a medida.</p>
+      <a class="boton boton--claro" id="cierre-whatsapp" href="preguntas.html">Escribinos por WhatsApp</a>
+    </div>
+  </section>
 </main>
 <script src="config.js"></script>
 <script type="module">

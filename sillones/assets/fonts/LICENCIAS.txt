@@ -1,0 +1,4 @@
+Tipografías incluidas (descargadas de Google Fonts, subconjunto latino, formato woff2):
+- Cormorant Garamond (normal e itálica) — Christian Thalmann. SIL Open Font License 1.1.
+- Manrope — Mikhail Sharanda. SIL Open Font License 1.1.
+Texto de la licencia: https://openfontlicense.org

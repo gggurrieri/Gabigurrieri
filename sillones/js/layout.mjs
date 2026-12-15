@@ -78,12 +78,41 @@ function footerHtml(r, config) {
         ${qrHtml(l)}
       </div>
     </div>
+    <p class="pie__marca" aria-hidden="true">DEM</p>
     <p class="pie__legal">${escapar(l.razonSocial ?? '')} · CUIT ${escapar(l.cuit ?? '')}</p>
   </div>`;
 }
 
+// Aparición al hacer scroll: cada [data-revelar] entra cuando llega a la pantalla. Sin IntersectionObserver
+// o con movimiento reducido se muestra todo de una. Las páginas que agregan elementos después llaman
+// window.dispatchEvent(new Event('revelar:actualizar')).
+function activarRevelado() {
+  const pendientes = () => document.querySelectorAll('[data-revelar]:not(.revelado)');
+  const reducido = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (reducido || !('IntersectionObserver' in globalThis)) {
+    const mostrar = () => pendientes().forEach((el) => el.classList.add('revelado'));
+    mostrar();
+    window.addEventListener('revelar:actualizar', mostrar);
+    return;
+  }
+  const obs = new IntersectionObserver((entradas) => {
+    for (const e of entradas) {
+      if (!e.isIntersecting) continue;
+      // Los hermanos que entran juntos se escalonan un poco.
+      const hermanos = [...(e.target.parentElement?.children ?? [])].filter((x) => x.hasAttribute('data-revelar'));
+      e.target.style.transitionDelay = `${Math.min(hermanos.indexOf(e.target), 4) * 90}ms`;
+      e.target.classList.add('revelado');
+      obs.unobserve(e.target);
+    }
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+  const observar = () => pendientes().forEach((el) => obs.observe(el));
+  observar();
+  window.addEventListener('revelar:actualizar', observar);
+}
+
 export async function montarLayout({ titulo } = {}) {
   const r = raiz();
+  document.documentElement.classList.add('js');
   if (titulo) document.title = `${titulo} — DEM Hogar, deco y confort`;
   const cabecera = document.createElement('header');
   cabecera.className = 'cabecera';
@@ -92,9 +121,21 @@ export async function montarLayout({ titulo } = {}) {
 
   const toggle = cabecera.querySelector('.menu-toggle');
   const movil = cabecera.querySelector('#menu-movil');
+  // En el inicio el header flota transparente sobre la portada; al bajar (o con el menú abierto) es sólido.
+  const transparente = document.body.classList.contains('pagina-inicio');
+  const pintarCabecera = () => {
+    if (!transparente) return;
+    cabecera.classList.toggle('cabecera--solida', scrollY > 40 || movil.classList.contains('abierto'));
+  };
+  if (transparente) {
+    cabecera.classList.add('cabecera--transparente');
+    addEventListener('scroll', pintarCabecera, { passive: true });
+    pintarCabecera();
+  }
   toggle.addEventListener('click', () => {
     const abierto = movil.classList.toggle('abierto');
     toggle.setAttribute('aria-expanded', String(abierto));
+    pintarCabecera();
   });
 
   // Contador del carrito: se actualiza con los cambios de esta pestaña y de otras.
@@ -124,5 +165,6 @@ export async function montarLayout({ titulo } = {}) {
   wa.innerHTML = ICONO_WA;
   document.body.append(wa);
 
+  activarRevelado();
   return { datos, config };
 }

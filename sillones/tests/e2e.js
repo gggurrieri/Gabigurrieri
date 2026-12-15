@@ -68,7 +68,7 @@ function puertoAbierto(port) {
     check('Inicio: hay destacados', dest >= 1, String(dest));
     const txt = await p.locator('[data-destacado]').first().innerText().catch(() => '');
     check('Inicio: destacado con precio $', /\$\s?\d/.test(txt), txt);
-    check('Inicio: título de config', (await p.locator('h1').innerText()).includes('Sillones y sofás hechos en Argentina'));
+    check('Inicio: título de config', (await p.locator('h1').innerText()).includes('Sillones hechos a pedido, a la medida de tu casa'));
     check('Inicio: banda de confianza con cuotas', /cuotas sin interés/i.test(await p.locator('[data-confianza]').innerText().catch(() => '')));
     check('Inicio: no lista el producto no listado', (await p.locator('[data-destacado="prueba-no-listada"]').count()) === 0);
     const hrefDestacado = await p.locator('[data-destacado] a').first().getAttribute('href').catch(() => null);

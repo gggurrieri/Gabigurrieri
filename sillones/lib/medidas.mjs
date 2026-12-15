@@ -20,6 +20,13 @@ export function sugerirOpcion(modelo, espacio) {
   return entran.length ? entran[0].id : null;
 }
 
+// Profundidad en vertical, dentro del margen izquierdo: en horizontal no entra en 30 px y se cortaba.
+const etiquetaProfundidad = (pad, D, cm) => {
+  const x = pad - 10;
+  const y = pad + D / 2;
+  return `<text x="${x}" y="${y}" text-anchor="middle" font-size="12" transform="rotate(-90 ${x} ${y})">${cm} cm</text>`;
+};
+
 export function dibujoMedidas(opcion, orientacion) {
   const { ancho, profundidad, chaise } = opcion;
   const escala = 0.5; // px por cm
@@ -43,7 +50,7 @@ export function dibujoMedidas(opcion, orientacion) {
       `<rect x="${xChaise}" y="${yChaise}" width="${D}" height="${C}" fill="#e5e5e5" stroke="#000"/>` +
       `<text x="${pad + W / 2}" y="${h - 6}" text-anchor="middle" font-size="12">${ancho} cm</text>` +
       `<text x="${xChaise + D / 2}" y="${yChaise + C / 2}" text-anchor="middle" font-size="11">${chaise} cm</text>` +
-      `<text x="${pad - 4}" y="${pad + D / 2}" text-anchor="end" font-size="12">${profundidad} cm</text>`;
+      etiquetaProfundidad(pad, D, profundidad);
   } else {
     const W = ancho * escala;
     const D = profundidad * escala;
@@ -51,7 +58,7 @@ export function dibujoMedidas(opcion, orientacion) {
     h = D + 2 * pad;
     cuerpo = `<rect x="${pad}" y="${pad}" width="${W}" height="${D}" fill="#e5e5e5" stroke="#000"/>` +
       `<text x="${pad + W / 2}" y="${h - 6}" text-anchor="middle" font-size="12">${ancho} cm</text>` +
-      `<text x="${pad - 4}" y="${pad + D / 2}" text-anchor="end" font-size="12">${profundidad} cm</text>`;
+      etiquetaProfundidad(pad, D, profundidad);
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"${attrChaise}>${cuerpo}</svg>`;
 }
