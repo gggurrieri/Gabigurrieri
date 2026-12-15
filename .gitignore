@@ -13,3 +13,6 @@ package.json
 # la que se despliega el Worker. Las versiones van exactas, sin ^, porque de
 # ahí sale algo que gasta plata y tiene que desplegarse igual siempre.
 !perfumario/servidor/package.json
+
+# Capturas de revisión (no van al repo)
+capturas/
