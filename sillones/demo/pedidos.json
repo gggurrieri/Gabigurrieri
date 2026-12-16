@@ -1,0 +1,263 @@
+{
+  "pedidos": [
+    {
+      "id": "demo-p-1001",
+      "numero": 1001,
+      "estado": "pendiente_pago",
+      "medio": "tarjeta",
+      "cliente": {
+        "nombre": "María Gómez",
+        "email": "maria@ejemplo.com",
+        "telefono": "11 5555-1234",
+        "documento": "30111222",
+        "facturaA": false
+      },
+      "entrega": {
+        "tipo": "domicilio",
+        "cp": "1425",
+        "direccion": "Av. Santa Fe 3000, CABA"
+      },
+      "items": [
+        {
+          "modeloSlug": "sofa-roma",
+          "opcionId": "o3",
+          "telaId": "pana",
+          "orientacion": null,
+          "cantidad": 1,
+          "precioUnit": 895000,
+          "descripcion": "Sofá Roma · 3 cuerpos · Pana gris"
+        }
+      ],
+      "subtotal": 895000,
+      "envio": 25000,
+      "descuento": 0,
+      "total": 920000,
+      "pagoRef": null,
+      "alerta": null,
+      "resultadoPago": null,
+      "entregadoEn": null,
+      "creadoEn": "2026-12-12T15:20:00Z",
+      "arrepentimiento": null
+    },
+    {
+      "id": "demo-p-1002",
+      "numero": 1002,
+      "estado": "pagado",
+      "medio": "transferencia",
+      "cliente": {
+        "nombre": "Juan Pérez",
+        "email": "juan.perez@ejemplo.com",
+        "telefono": "011 15 4444-9876",
+        "documento": "30111222",
+        "facturaA": false
+      },
+      "entrega": {
+        "tipo": "domicilio",
+        "cp": "1704",
+        "direccion": "Calle Falsa 123, Ramos Mejía"
+      },
+      "items": [
+        {
+          "modeloSlug": "sillon-nube",
+          "opcionId": "n1",
+          "telaId": "boucle",
+          "orientacion": null,
+          "cantidad": 1,
+          "precioUnit": 465000,
+          "descripcion": "Sillón Nube · 1 cuerpo · Bouclé crema"
+        }
+      ],
+      "subtotal": 465000,
+      "envio": 40000,
+      "descuento": 46500,
+      "total": 458500,
+      "pagoRef": "sim-1002",
+      "alerta": null,
+      "resultadoPago": "aprobado",
+      "entregadoEn": null,
+      "creadoEn": "2026-12-11T10:05:00Z",
+      "arrepentimiento": null
+    },
+    {
+      "id": "demo-p-1003",
+      "numero": 1003,
+      "estado": "pagado",
+      "medio": "tarjeta",
+      "cliente": {
+        "nombre": "Laura Díaz",
+        "email": "laura.diaz@ejemplo.com",
+        "telefono": "+54 9 11 6000-2222",
+        "documento": "30111222",
+        "facturaA": false
+      },
+      "entrega": {
+        "tipo": "domicilio",
+        "cp": "1100",
+        "direccion": "Defensa 800, CABA"
+      },
+      "items": [
+        {
+          "modeloSlug": "sofa-lino",
+          "opcionId": "l2",
+          "telaId": "verde",
+          "orientacion": null,
+          "cantidad": 1,
+          "precioUnit": 670000,
+          "descripcion": "Sofá Lino · 2 cuerpos · Lino verde salvia"
+        }
+      ],
+      "subtotal": 670000,
+      "envio": 25000,
+      "descuento": 0,
+      "total": 695000,
+      "pagoRef": "sim-1003",
+      "alerta": "monto_distinto",
+      "resultadoPago": "aprobado",
+      "entregadoEn": null,
+      "creadoEn": "2026-12-10T18:40:00Z",
+      "arrepentimiento": null
+    },
+    {
+      "id": "demo-p-1004",
+      "numero": 1004,
+      "estado": "arrepentido",
+      "medio": "tarjeta",
+      "cliente": {
+        "nombre": "Carlos Ruiz",
+        "email": "carlos.ruiz@ejemplo.com",
+        "telefono": "351 555 0000",
+        "documento": "30111222",
+        "facturaA": false
+      },
+      "entrega": {
+        "tipo": "domicilio",
+        "cp": "1900",
+        "direccion": "Calle 7 nº 900, La Plata"
+      },
+      "items": [
+        {
+          "modeloSlug": "esquinero-roma",
+          "opcionId": "e1",
+          "telaId": "pana",
+          "orientacion": "izquierda",
+          "cantidad": 1,
+          "precioUnit": 1050000,
+          "descripcion": "Esquinero Roma · 3 cuerpos · Pana gris · izquierda"
+        }
+      ],
+      "subtotal": 1050000,
+      "envio": 40000,
+      "descuento": 0,
+      "total": 1090000,
+      "pagoRef": "sim-1004",
+      "alerta": null,
+      "resultadoPago": "aprobado",
+      "entregadoEn": null,
+      "creadoEn": "2026-12-08T09:30:00Z",
+      "arrepentimiento": {
+        "codigo": "ARR-K7M2QX",
+        "fueraDePlazo": false,
+        "motivo": "Me arrepentí de la compra.",
+        "atendido": false,
+        "creadoEn": "2026-12-09T12:00:00Z",
+        "atendidoEn": null,
+        "atendidoPor": null
+      },
+      "estadoAntesArrepentimiento": "pagado",
+      "arrepentimientoRevertidoEn": null,
+      "arrepentimientoRevertidoPor": null
+    },
+    {
+      "id": "demo-p-1005",
+      "numero": 1005,
+      "estado": "enviado",
+      "medio": "transferencia",
+      "cliente": {
+        "nombre": "Sofía Romero",
+        "email": "sofia.romero@ejemplo.com",
+        "telefono": "341 555 7788",
+        "documento": "30111222",
+        "facturaA": false
+      },
+      "entrega": {
+        "tipo": "domicilio",
+        "cp": "2000",
+        "direccion": "Bv. Oroño 1500, Rosario"
+      },
+      "items": [
+        {
+          "modeloSlug": "sofa-roma",
+          "opcionId": "o2",
+          "telaId": "cuero",
+          "orientacion": null,
+          "cantidad": 1,
+          "precioUnit": 800000,
+          "descripcion": "Sofá Roma · 2 cuerpos · Símil cuero negro"
+        }
+      ],
+      "subtotal": 800000,
+      "envio": 90000,
+      "descuento": 80000,
+      "total": 810000,
+      "pagoRef": "sim-1005",
+      "alerta": null,
+      "resultadoPago": "aprobado",
+      "entregadoEn": null,
+      "creadoEn": "2026-11-20T14:00:00Z",
+      "arrepentimiento": null
+    }
+  ],
+  "consultas": [
+    {
+      "id": "demo-c-1",
+      "modeloId": "m-sofa-roma",
+      "modeloNombre": "Sofá Roma",
+      "nombre": "Ana Torres",
+      "telefono": "11 5123-4567",
+      "email": "ana.torres@ejemplo.com",
+      "tela": "Pana gris",
+      "cp": "1425",
+      "mensaje": "Necesito el sofá de 3 cuerpos con 2,40 m de largo por una pared especial.",
+      "medidas": {
+        "ancho": 240,
+        "profundidad": 95,
+        "alto": 85
+      },
+      "fotoPath": null,
+      "estado": "nueva",
+      "creadoEn": "2026-12-13T11:00:00Z"
+    },
+    {
+      "id": "demo-c-2",
+      "modeloId": null,
+      "modeloNombre": null,
+      "nombre": "Diego Fernández",
+      "telefono": "0221 15 555-1212",
+      "email": null,
+      "tela": null,
+      "cp": "1900",
+      "mensaje": "Quiero un sillón de una plaza y media con apoyabrazos bajos.",
+      "medidas": null,
+      "fotoPath": null,
+      "estado": "cotizada",
+      "creadoEn": "2026-12-09T16:30:00Z"
+    },
+    {
+      "id": "demo-c-3",
+      "modeloId": "m-sillon-nube",
+      "modeloNombre": "Sillón Nube",
+      "nombre": "Lucía Paz",
+      "telefono": "+54 9 341 555 3434",
+      "email": "lucia@ejemplo.com",
+      "tela": "Lino natural",
+      "cp": "2000",
+      "mensaje": "Lo quiero 10 cm más angosto.",
+      "medidas": {
+        "ancho": 80
+      },
+      "fotoPath": null,
+      "estado": "ganada",
+      "creadoEn": "2026-12-02T09:15:00Z"
+    }
+  ]
+}

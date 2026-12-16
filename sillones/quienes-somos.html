@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiénes somos — DEM Hogar, deco y confort</title>
+<link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/tienda.css">
+</head>
+<body>
+<main id="contenido">
+  <section class="contenedor seccion texto-largo">
+    <p class="ceja">La marca</p>
+    <h1>Quiénes somos</h1>
+    <div id="contenido-quienes"><p class="cargando">Cargando…</p></div>
+  </section>
+</main>
+<script src="config.js"></script>
+<script type="module">
+import { montarLayout } from './js/layout.mjs';
+const { config } = await montarLayout({ titulo: 'Quiénes somos' });
+const cont = document.getElementById('contenido-quienes');
+cont.replaceChildren();
+for (const parrafo of String(config.contenido_quienes_somos ?? '').split(/\n{2,}/)) {
+  const p = document.createElement('p');
+  p.textContent = parrafo;
+  cont.append(p);
+}
+</script>
+</body>
+</html>

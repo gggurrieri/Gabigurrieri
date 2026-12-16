@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Productos — DEM Hogar, deco y confort</title>
+<link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/tienda.css">
+</head>
+<body>
+<main id="contenido">
+  <div class="contenedor seccion">
+    <p class="ceja">Colección DEM</p>
+    <h1>Productos</h1>
+    <div class="catalogo-barra">
+      <button class="boton boton--claro" type="button" id="filtrar-boton" aria-expanded="false" aria-controls="filtros-panel">Filtrar</button>
+      <label class="catalogo-orden">Ordenar
+        <select name="orden" id="orden">
+          <option value="destacados">Destacados</option>
+          <option value="precio_asc">Menor precio</option>
+          <option value="precio_desc">Mayor precio</option>
+          <option value="novedades">Novedades</option>
+        </select>
+      </label>
+    </div>
+    <form class="filtros" id="filtros-panel" hidden>
+      <label>Tipo <select name="tipo"><option value="">Todos</option></select></label>
+      <label>Cuerpos <select name="cuerpos"><option value="">Todos</option></select></label>
+      <label>Material <select name="material"><option value="">Todos</option></select></label>
+      <label>Precio desde <input name="precioMin" type="number" inputmode="numeric" min="0" step="1000" placeholder="$"></label>
+      <label>Precio hasta <input name="precioMax" type="number" inputmode="numeric" min="0" step="1000" placeholder="$"></label>
+      <button class="boton boton--claro" type="button" data-limpiar>Limpiar filtros</button>
+    </form>
+    <p class="catalogo-contador" data-contador aria-live="polite"></p>
+    <ul class="grilla" id="grilla"><li class="cargando">Cargando…</li></ul>
+    <div class="catalogo-vacio" data-vacio hidden>
+      <p>No hay sillones con esos filtros</p>
+      <button class="boton" type="button" data-limpiar>Limpiar filtros</button>
+    </div>
+  </div>
+</main>
+<script src="config.js"></script>
+<script type="module">
+import { iniciar } from './js/catalogo.mjs';
+iniciar();
+</script>
+</body>
+</html>

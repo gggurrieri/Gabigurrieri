@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="DEM — Hogar, deco y confort">
+  <title>DEM — Hogar, deco y confort</title>
+  <g fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="100" cy="100" r="92"/>
+    <!-- sofá en línea -->
+    <path d="M70 128v-9a6 6 0 0 1 6-6h48a6 6 0 0 1 6 6v9"/>
+    <path d="M64 128a5 5 0 0 1 5-5 5 5 0 0 1 5 5v6h52v-6a5 5 0 0 1 5-5 5 5 0 0 1 5 5v11H64z"/>
+    <path d="M72 139v5M128 139v5"/>
+  </g>
+  <text x="100" y="92" text-anchor="middle" font-family="'Cormorant Garamond', Georgia, 'Times New Roman', serif" font-size="46" font-weight="500" letter-spacing="6" fill="#111">DEM</text>
+  <text x="100" y="164" text-anchor="middle" font-family="'Cormorant Garamond', Georgia, 'Times New Roman', serif" font-size="11" letter-spacing="1.5" fill="#111">Hogar, deco y confort</text>
+</svg>

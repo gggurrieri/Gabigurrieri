@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000">
+  <!-- Ambiente de demostración para la portada: living en penumbra con luz de ventana. Se reemplaza por una foto real. -->
+  <defs>
+    <linearGradient id="pared" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a2622"/>
+      <stop offset=".55" stop-color="#3b342d"/>
+      <stop offset="1" stop-color="#1c1916"/>
+    </linearGradient>
+    <linearGradient id="piso" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a3f34"/>
+      <stop offset="1" stop-color="#1f1a15"/>
+    </linearGradient>
+    <linearGradient id="haz" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3e3c7" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#f3e3c7" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="tela" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d8cbb4"/>
+      <stop offset="1" stop-color="#a89880"/>
+    </linearGradient>
+    <linearGradient id="almohadon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e6dbc7"/>
+      <stop offset="1" stop-color="#bcae96"/>
+    </linearGradient>
+    <radialGradient id="lampara" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#ffd9a0" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vineta" cx=".5" cy=".45" r=".75">
+      <stop offset=".55" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".55"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#pared)"/>
+  <!-- ventana -->
+  <rect x="1180" y="90" width="300" height="560" fill="#5a4d3f"/>
+  <rect x="1195" y="105" width="270" height="530" fill="#cdbb9c" opacity=".55"/>
+  <rect x="1326" y="105" width="8" height="530" fill="#5a4d3f"/>
+  <rect x="1195" y="360" width="270" height="8" fill="#5a4d3f"/>
+  <polygon points="1195,105 1465,105 900,1000 260,1000" fill="url(#haz)"/>
+  <!-- piso -->
+  <rect y="720" width="1600" height="280" fill="url(#piso)"/>
+  <rect y="718" width="1600" height="4" fill="#15120f" opacity=".6"/>
+  <!-- alfombra -->
+  <ellipse cx="640" cy="880" rx="560" ry="70" fill="#6b5c4b" opacity=".55"/>
+  <!-- lámpara de pie -->
+  <circle cx="190" cy="330" r="240" fill="url(#lampara)"/>
+  <rect x="186" y="360" width="8" height="380" fill="#1a1613"/>
+  <path d="M120 360 L260 360 L230 270 L150 270 Z" fill="#e9d6b5"/>
+  <ellipse cx="190" cy="742" rx="48" ry="8" fill="#110e0c"/>
+  <!-- planta -->
+  <g fill="#3f4a35">
+    <path d="M1540 720 C1500 560 1440 520 1400 470 C1470 520 1520 560 1545 660 Z"/>
+    <path d="M1540 720 C1560 560 1600 500 1600 430 L1600 600 Z"/>
+    <path d="M1530 720 C1480 610 1420 600 1370 590 C1450 600 1500 640 1535 700 Z" fill="#33402b"/>
+  </g>
+  <rect x="1495" y="690" width="90" height="70" rx="6" fill="#2a2420"/>
+  <!-- sombra del sofá -->
+  <ellipse cx="640" cy="790" rx="470" ry="34" fill="#0d0b09" opacity=".75"/>
+  <!-- sofá -->
+  <rect x="270" y="430" width="740" height="220" rx="46" fill="url(#tela)"/>
+  <rect x="300" y="470" width="220" height="150" rx="26" fill="url(#almohadon)"/>
+  <rect x="530" y="470" width="220" height="150" rx="26" fill="url(#almohadon)"/>
+  <rect x="760" y="470" width="220" height="150" rx="26" fill="url(#almohadon)"/>
+  <rect x="200" y="540" width="880" height="190" rx="38" fill="url(#tela)"/>
+  <rect x="230" y="600" width="820" height="20" rx="10" fill="#000" opacity=".08"/>
+  <rect x="170" y="500" width="120" height="250" rx="44" fill="#c9bba2"/>
+  <rect x="990" y="500" width="120" height="250" rx="44" fill="#b9aa90"/>
+  <rect x="230" y="745" width="16" height="44" rx="3" fill="#231d17"/>
+  <rect x="1040" y="745" width="16" height="44" rx="3" fill="#231d17"/>
+  <!-- manta -->
+  <path d="M880 540 C930 560 980 600 990 700 L940 712 C930 640 900 590 860 560 Z" fill="#8a5a3f" opacity=".9"/>
+  <!-- mesa baja -->
+  <rect x="520" y="800" width="300" height="20" rx="4" fill="#5b4632"/>
+  <rect x="540" y="820" width="10" height="70" fill="#3a2d21"/>
+  <rect x="790" y="820" width="10" height="70" fill="#3a2d21"/>
+  <rect y="0" width="1600" height="1000" fill="url(#vineta)"/>
+</svg>

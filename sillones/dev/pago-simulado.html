@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pago simulado — DEM (solo desarrollo)</title>
+<link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/css/tienda.css">
+</head>
+<body>
+<!--
+  Pantalla del conector de pago "simulado" (SOLO DESARROLLO Y PRUEBAS; nunca funciona con ENTORNO=produccion).
+  Recibe por la URL: ref (pago_ref), monto, ret (URL de vuelta a gracias) y not (URL del webhook).
+  Firma el aviso con el secreto de desarrollo: ?secreto=... o, si falta, 'secreto-de-desarrollo'
+  (debe coincidir con SIMULADO_SECRETO de las funciones de desarrollo). No es un secreto real.
+-->
+<main id="contenido">
+  <div class="contenedor seccion pago-simulado">
+    <h1>Pago simulado</h1>
+    <p class="gracias__demo">Solo desarrollo: no se cobra nada.</p>
+    <p id="detalle"></p>
+    <div class="pago-simulado__botones">
+      <button class="boton" type="button" data-resultado="aprobado">Aprobar</button>
+      <button class="boton boton--claro" type="button" data-resultado="rechazado">Rechazar</button>
+      <button class="boton boton--claro" type="button" data-resultado="pendiente">Pendiente</button>
+      <button class="boton boton--claro" type="button" data-resultado="aprobado" data-veces="2">Aprobar dos veces</button>
+      <button class="boton boton--claro" type="button" data-cerrar>Cerrar sin elegir</button>
+    </div>
+    <p id="aviso" class="checkout__error" role="alert"></p>
+  </div>
+</main>
+<script src="../config.js"></script>
+<script type="module">
+import { firmarSimulado } from '../lib/pagos.mjs';
+import { formatoPesos } from '../lib/precio.mjs';
+
+const SECRETO_DESARROLLO = 'secreto-de-desarrollo'; // solo desarrollo
+const q = new URLSearchParams(location.search);
+const ref = q.get('ref'), monto = Number(q.get('monto')), ret = q.get('ret'), not = q.get('not');
+const secreto = q.get('secreto') || SECRETO_DESARROLLO;
+const aviso = document.getElementById('aviso');
+const botones = [...document.querySelectorAll('button')];
+
+const urlSegura = (u) => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } };
+const enProduccion = globalThis.DEM_CONFIG?.entorno === 'produccion';
+const valido = ref && Number.isInteger(monto) && urlSegura(ret) && urlSegura(not);
+
+document.getElementById('detalle').textContent = valido ? `Referencia ${ref} · ${formatoPesos(monto)}` : '';
+if (enProduccion || !valido) {
+  aviso.textContent = enProduccion ? 'El pago simulado no funciona en producción.' : 'Faltan datos del pago (ref, monto, ret, not).';
+  botones.forEach((b) => { b.disabled = true; });
+} else {
+  for (const b of botones) {
+    b.addEventListener('click', async () => {
+      botones.forEach((x) => { x.disabled = true; });
+      try {
+        if (!('cerrar' in b.dataset)) {
+          // "Aprobar dos veces" manda el MISMO evento dos veces: el webhook debe aplicarlo una sola vez.
+          const cuerpo = JSON.stringify({ eventoId: crypto.randomUUID(), pagoRef: ref, resultado: b.dataset.resultado, monto });
+          const firma = await firmarSimulado(secreto, cuerpo);
+          for (let i = 0; i < Number(b.dataset.veces ?? 1); i++) {
+            const r = await fetch(not, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-firma-simulada': firma }, body: cuerpo });
+            if (!r.ok) throw new Error(`el webhook respondió ${r.status}`);
+          }
+        }
+        location.href = ret;
+      } catch (e) {
+        aviso.textContent = `No se pudo avisar al webhook: ${e.message}`;
+        botones.forEach((x) => { x.disabled = false; });
+      }
+    });
+  }
+}
+</script>
+</body>
+</html>
