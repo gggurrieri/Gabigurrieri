@@ -47,9 +47,18 @@ function tarjeta(m, i, datos) {
 }
 
 export async function iniciar() {
+  try {
+    await armarInicio();
+  } finally {
+    // Pase lo que pase (por ejemplo, si falla la carga del catálogo), el título nunca queda oculto.
+    document.getElementById('titulo-inicio')?.classList.add('listo');
+  }
+}
+
+async function armarInicio() {
   const { datos, config } = await montarLayout({ titulo: 'Inicio' });
   const inicio = config.contenido_inicio ?? {};
-  document.getElementById('titulo-inicio').textContent = inicio.titulo ?? 'DEM — Hogar, deco y confort';
+  escribirTitulo(document.getElementById('titulo-inicio'), inicio.titulo ?? 'DEM — Hogar, deco y confort');
   document.getElementById('hero-bajada').textContent = inicio.bajada ?? '';
 
   const modelos = modelosListados(await datos.listarModelos()).filter((m) => m.destacado);
@@ -105,13 +114,68 @@ export async function iniciar() {
   }
 
   activarParallax();
+  pausarHeroFueraDePantalla();
+  activarProceso();
   revelarAlScroll();
+}
+
+const movimientoReducido = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// El título entra palabra por palabra desde abajo (efecto máscara). El texto queda igual para lectores
+// de pantalla y buscadores: solo se envuelve cada palabra en un <span>, con los espacios intactos.
+function escribirTitulo(h1, texto) {
+  h1.replaceChildren();
+  texto.split(/\s+/).filter(Boolean).forEach((p, i) => {
+    if (i) h1.append(' ');
+    const caja = document.createElement('span');
+    caja.className = 'palabra';
+    const interior = document.createElement('span');
+    interior.style.setProperty('--i', i);
+    interior.textContent = p;
+    caja.append(interior);
+    h1.append(caja);
+  });
+  h1.classList.add('listo');
+}
+
+// Con la portada fuera de la pantalla, la luz y el zoom se pausan para no gastar batería.
+function pausarHeroFueraDePantalla() {
+  const hero = document.getElementById('hero');
+  if (!hero || !('IntersectionObserver' in globalThis)) return;
+  new IntersectionObserver(([e]) => hero.classList.toggle('hero--pausado', !e.isIntersecting)).observe(hero);
+}
+
+// "Cómo trabajamos": la línea se llena al bajar y se enciende el paso que está a la altura de la vista.
+// Un solo listener pasivo con requestAnimationFrame; solo trabaja mientras la sección está en pantalla.
+function activarProceso() {
+  const seccion = document.getElementById('proceso');
+  const lista = seccion?.querySelector('.proceso__pasos');
+  if (!lista || movimientoReducido() || !('IntersectionObserver' in globalThis)) return;
+  const pasos = [...lista.children];
+  seccion.classList.add('proceso--vivo');
+  let visible = false;
+  let pendiente = false;
+  const pintar = () => {
+    pendiente = false;
+    const r = lista.getBoundingClientRect();
+    const mitad = innerHeight * 0.55;
+    const avance = Math.min(1, Math.max(0, (mitad - r.top) / r.height));
+    lista.style.setProperty('--progreso', avance.toFixed(3));
+    let activo = 0;
+    pasos.forEach((li, i) => { if (li.getBoundingClientRect().top < mitad) activo = i; });
+    pasos.forEach((li, i) => li.classList.toggle('activo', i === activo));
+  };
+  const pedir = () => { if (visible && !pendiente) { pendiente = true; requestAnimationFrame(pintar); } };
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; pedir(); }).observe(lista);
+  addEventListener('scroll', pedir, { passive: true });
+  addEventListener('resize', pedir, { passive: true });
+  pintar();
 }
 
 // La palabra DEM de la portada se desplaza más lento que la página. Sin animación si el usuario la redujo.
 function activarParallax() {
   const el = document.querySelector('[data-parallax]');
-  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!el || movimientoReducido()) return;
   let pendiente = false;
   addEventListener('scroll', () => {
     if (pendiente) return;

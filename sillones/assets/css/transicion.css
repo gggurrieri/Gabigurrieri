@@ -1,0 +1,7 @@
+/* Transición entre páginas: solo la cargan inicio, catálogo y ficha (el resto navega sin animación).
+   La foto de la tarjeta tocada viaja hasta la foto principal de la ficha (ver prepararTransicionFoto en layout.mjs). */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-group(foto-producto) { animation-duration: .6s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+}
+.ficha__foto img { view-transition-name: foto-producto; }

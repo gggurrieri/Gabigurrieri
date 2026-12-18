@@ -35,7 +35,7 @@ function headerHtml(r) {
     <a class="cabecera__logo" href="${r}index.html" aria-label="DEM — Hogar, deco y confort, inicio"><img src="${r}assets/img/logo.svg" alt="DEM — Hogar, deco y confort" width="52" height="52"></a>
     <nav aria-label="Principal"><ul class="menu">${items}</ul></nav>
     <div class="cabecera__acciones">
-      <a class="icono-boton" href="${r}carrito.html" aria-label="Carrito">${ICONO_CARRITO}<span class="carrito-contador" data-carrito-contador>0</span></a>
+      <a class="icono-boton" href="${r}carrito.html" >${ICONO_CARRITO}<span class="solo-lectores">Carrito, productos: </span><span class="carrito-contador" data-carrito-contador>0</span></a>
       <button class="icono-boton menu-toggle" type="button" aria-expanded="false" aria-controls="menu-movil" aria-label="Menú">${ICONO_MENU}</button>
     </div>
   </div>
@@ -110,6 +110,34 @@ function activarRevelado() {
   window.addEventListener('revelar:actualizar', observar);
 }
 
+// Transición entre páginas: al tocar una tarjeta, su foto toma el nombre que tiene la foto de la ficha,
+// y el navegador (si soporta View Transitions) la hace viajar. Sin soporte, la navegación es la normal.
+function prepararTransicionFoto() {
+  const limpiar = () => document.querySelectorAll('.tarjeta__foto img').forEach((i) => { i.style.viewTransitionName = ''; });
+  document.addEventListener('click', (ev) => {
+    const a = ev.target.closest?.('a.tarjeta');
+    if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    limpiar();
+    const img = a.querySelector('.tarjeta__foto img');
+    if (img) img.style.viewTransitionName = 'foto-producto';
+    desdeTarjeta = true;
+  });
+  // Solo se anima el paso tarjeta → ficha: en el resto de las navegaciones se salta la transición
+  // (mientras dura, el navegador no deja tocar la página nueva).
+  let desdeTarjeta = false;
+  addEventListener('pageswap', (ev) => {
+    const vt = ev.viewTransition;
+    if (vt && !desdeTarjeta) {
+      // Saltarla rechaza sus promesas a propósito: se atrapan para no ensuciar la consola.
+      for (const p of [vt.ready, vt.finished, vt.updateCallbackDone]) p?.catch?.(() => {});
+      vt.skipTransition();
+    }
+    desdeTarjeta = false;
+  });
+  // Al volver con "atrás" (página restaurada de la caché) se limpia el nombre para no repetirlo.
+  addEventListener('pageshow', limpiar);
+}
+
 export async function montarLayout({ titulo } = {}) {
   const r = raiz();
   document.documentElement.classList.add('js');
@@ -166,5 +194,6 @@ export async function montarLayout({ titulo } = {}) {
   document.body.append(wa);
 
   activarRevelado();
+  prepararTransicionFoto();
   return { datos, config };
 }
