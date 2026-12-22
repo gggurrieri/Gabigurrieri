@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b2a4a">
+<title>Freno</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+
+<main id="pausa" class="escena" hidden>
+  <div class="arriba">
+    <div class="sol" aria-hidden="true"></div>
+    <h1>Estás de vacaciones</h1>
+    <p id="faltan"></p>
+  </div>
+
+  <div id="espera" class="abajo">
+    <p class="cuenta"><span id="cuentaTexto">Respirá <b id="segundos"></b> s</span></p>
+    <h2>¿Qué venís a buscar?</h2>
+    <button id="reflejo" class="boton claro">Nada, fue reflejo</button>
+    <button id="urgente" class="boton borde" disabled>Es urgente</button>
+  </div>
+
+  <div id="pedir" class="abajo" hidden>
+    <label for="motivo">¿Qué es lo urgente?</label>
+    <textarea id="motivo" rows="2" maxlength="200"></textarea>
+    <p>Elegí adónde entrar. Tenés 10 minutos.</p>
+    <div id="destinos"></div>
+    <button id="reflejo2" class="boton enlace">Mejor no entro</button>
+  </div>
+
+  <div id="logrado" class="abajo" hidden>
+    <h2>Bien ahí</h2>
+    <p id="logradoTexto"></p>
+    <p>Cerrá esta pantalla y seguí con lo tuyo.</p>
+    <a class="boton borde" href="./">Ver mi resumen</a>
+  </div>
+
+  <div id="entraste" class="abajo" hidden>
+    <h2>Tenés 10 minutos</h2>
+    <p>Si la app no se abrió sola, abrila vos: el freno ya te deja pasar.</p>
+    <a class="boton borde" href="./">Ver mi resumen</a>
+  </div>
+</main>
+
+<main id="panel" hidden>
+  <header>
+    <h1 id="estado"></h1>
+    <p id="estadoTexto"></p>
+  </header>
+
+  <section id="resumen" hidden>
+    <h2>Hoy</h2>
+    <dl class="numeros">
+      <div><dt>Intentos</dt><dd id="hoyIntentos"></dd></div>
+      <div><dt>No entraste</dt><dd id="hoyEvitados"></dd></div>
+      <div><dt>Entraste</dt><dd id="hoyEntradas"></dd></div>
+    </dl>
+    <h2>Día por día</h2>
+    <ol id="dias"></ol>
+  </section>
+
+  <details id="ajustes">
+    <summary>Configuración</summary>
+    <ol class="pasos">
+      <li>
+        <h3>Elegí apps y fecha</h3>
+        <fieldset><legend>Apps del trabajo</legend><div id="apps"></div></fieldset>
+        <label for="vuelta">¿Qué día volvés a trabajar?</label>
+        <input id="vuelta" type="date">
+      </li>
+      <li>
+        <h3>Creá el atajo que guarda la regla</h3>
+        <p>En la app Atajos, tocá + y poné este nombre exacto:</p>
+        <p class="copiar"><code>Freno regla</code><button data-copiar="Freno regla">Copiar</button></p>
+        <ol class="acciones">
+          <li>Agregá <b>Guardar archivo</b> y elegí <b>Entrada del atajo</b> como contenido.</li>
+          <li>Desplegá la acción y apagá <b>Preguntar dónde guardar</b>.</li>
+          <li>En la ruta escribí <code>freno.txt</code> y prendé <b>Sobrescribir si existe</b>.</li>
+        </ol>
+      </li>
+      <li>
+        <h3>Activá el freno</h3>
+        <p>Se abre Atajos y guarda la regla. Si pide permiso, aceptalo y volvé acá.</p>
+        <p id="errorConfig" role="alert" hidden></p>
+        <a id="activar" class="boton claro" href="#">Guardar y activar</a>
+      </li>
+      <li>
+        <h3>Creá la automatización</h3>
+        <p>En Atajos, Automatización, +, <b>App</b>. Elegí tus apps del trabajo, <b>Se abre</b> y
+          <b>Ejecutar inmediatamente</b>. Empezá una automatización en blanco con estas acciones
+          (algún nombre puede variar según tu versión de iOS):</p>
+        <ol class="acciones">
+          <li><b>Obtener archivo de la carpeta</b>: ruta <code>freno.txt</code>, y apagá <b>Error si no se encuentra</b>.</li>
+          <li><b>Obtener diccionario de</b>: Archivo.</li>
+          <li><b>Obtener valor de</b> <code>pase</code> en Diccionario. Renombrá el resultado a <b>Pase</b>.</li>
+          <li><b>Obtener valor de</b> <code>vuelta</code> en Diccionario. Renombrá el resultado a <b>Vuelta</b>.</li>
+          <li><b>Formatear fecha</b>: Fecha actual, formato personalizado <code>yyyyMMddHHmm</code>.</li>
+          <li><b>Obtener números de</b>: Fecha formateada.</li>
+          <li><b>Si</b> Números <b>es mayor que</b> Pase.</li>
+          <li>Adentro, otro <b>Si</b> Números <b>es menor que</b> Vuelta.</li>
+          <li>Adentro del segundo, <b>Abrir URL</b> con esta dirección, seguida de la variable <b>Vuelta</b>:</li>
+        </ol>
+        <p class="copiar"><code id="direccion"></code><button id="copiarDireccion">Copiar</button></p>
+      </li>
+      <li>
+        <h3>Probalo</h3>
+        <p>Abrí una de tus apps del trabajo. Tiene que aparecer la pausa.</p>
+      </li>
+    </ol>
+    <a id="apagar" class="boton borde" href="#" hidden>Apagar el freno</a>
+  </details>
+</main>
+
+<script src="assets/reglas.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
