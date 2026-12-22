@@ -26,7 +26,7 @@
 
   /* ---------- Pausa ---------- */
   function pausa(id, datos) {
-    $('#pausa').hidden = false;
+    ver('#pausa');
     const faltan = R.diasHasta(datos.vuelta, new Date());
     $('#faltan').textContent = faltan === 1 ? 'Volvés mañana' : `Volvés en ${faltan} días`;
     const intento = datos.intentos.find(i => i.id === id);
@@ -38,7 +38,7 @@
     const total = intento.espera * 1000;
     const pintar = () => {
       $('#segundos').textContent = Math.ceil((total - pasado) / 1000);
-      $('#pausa').style.setProperty('--avance', Math.min(1, pasado / total));
+      $('#espera .orbe').style.setProperty('--avance', Math.min(1, pasado / total));
     };
     const reloj = setInterval(() => {
       const ahora = Date.now();
@@ -47,6 +47,7 @@
       pintar();
       if (pasado >= total) {
         clearInterval(reloj);
+        $('#segundos').textContent = '✓';
         $('#cuentaTexto').textContent = 'Ya respiraste';
         $('#urgente').disabled = false;
       }
@@ -65,7 +66,7 @@
 
     const motivo = () => $('#motivo').value.trim();
     const enlaces = APPS.filter(([n]) => datos.apps.includes(n)).map(([nombre, esquema]) => {
-      const a = crear('a', nombre === 'Otra' ? 'Otra app' : nombre, 'boton claro');
+      const a = crear('a', nombre === 'Otra' ? 'Otra app' : nombre);
       a.href = '#';
       a.onclick = e => {
         if (!motivo()) { e.preventDefault(); $('#motivo').focus(); return; }
@@ -80,77 +81,127 @@
     $('#motivo').oninput = habilitar; habilitar();
   }
 
-  /* ---------- Resumen y configuración ---------- */
-  function panel(datos) {
-    $('#panel').hidden = false;
-    const hoy = new Date(), faltan = datos.vuelta ? R.diasHasta(datos.vuelta, hoy) : null;
-    const activo = faltan > 0;
-    const larga = datos.vuelta && new Date(datos.vuelta + 'T12:00').toLocaleDateString('es-AR',
-      { weekday: 'long', day: 'numeric', month: 'long' });
-    if (activo) {
-      $('#estado').textContent = `Freno puesto hasta el ${larga}`;
-      $('#estadoTexto').textContent = datos.intentos.length
-        ? 'Ese día se apaga solo.'
-        : 'Todavía no saltó ninguna vez. Abrí una app del trabajo para probarlo.';
-    } else {
-      $('#estado').textContent = faltan === null ? 'Desconectá del trabajo' : 'Ya volviste';
-      $('#estadoTexto').textContent = faltan === null
-        ? 'Una pausa antes de abrir Slack, Gmail o Teams. Se configura una vez y se apaga sola cuando volvés.'
-        : 'El freno se apagó. Para las próximas vacaciones, poné otra fecha.';
+  const ver = s => ['#pausa', '#bienvenida', '#guia', '#panel'].forEach(x => { $(x).hidden = x !== s; });
+  const activo = d => !!d.vuelta && R.diasHasta(d.vuelta, new Date()) > 0;
+  /* Quien ya frenó alguna app tiene Atajos andando, aunque no haya cerrado la guía. */
+  const atajosListos = d => !!d.listo || d.intentos.length > 0;
+
+  /* ---------- Inicio ---------- */
+  function inicio() {
+    const d = leer();
+    if (activo(d)) return panel(d);
+    ver('#bienvenida');
+    if (d.vuelta) {
+      $('#bienvenidaTitulo').textContent = 'Ya volviste';
+      $('#bienvenidaTexto').textContent = 'El freno se apagó. Para las próximas vacaciones, poné otra fecha.';
+      $('#empezar').textContent = 'Poner otra fecha';
     }
+    $('#empezar').onclick = () => guia();
+    $('#verResumen').hidden = !d.intentos.length;
+    $('#verResumen').onclick = () => panel(leer());
+  }
 
-    $('#resumen').hidden = !datos.intentos.length;
-    const r = R.resumen(datos.intentos, R.dia(hoy));
-    $('#hoyIntentos').textContent = r.intentos;
-    $('#hoyEvitados').textContent = r.evitados;
-    $('#hoyEntradas').textContent = r.entradas;
-    const dias = [...new Set(datos.intentos.map(i => i.dia))].sort().reverse();
-    $('#dias').replaceChildren(...dias.map(d => {
-      const x = R.resumen(datos.intentos, d), li = document.createElement('li');
-      li.append(crear('b', new Date(d + 'T12:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'short' })),
-        crear('p', `${veces(x.intentos, 'intento', 'intentos')}, ${veces(x.entradas, 'entrada', 'entradas')}`),
-        ...x.motivos.map(m => crear('p', `“${m}”`)));
-      return li;
-    }));
+  /* ---------- Configuración, un paso por pantalla ---------- */
+  const PASO = 'freno_paso';
+  function guia(desde) {
+    const d = leer(), rapida = atajosListos(d) && !desde;
+    const pasos = rapida ? ['apps', 'fecha', 'activar'] : ['apps', 'fecha', 'atajo', 'activar', 'automatizacion'];
+    let n = Math.max(0, pasos.indexOf(desde)), activado = !!desde && activo(d);
+    ver('#guia');
 
-    $('#ajustes').open = !activo;
-    $('#apagar').hidden = !activo;
-    $('#apps').replaceChildren(...APPS.map(([n]) => {
-      const l = crear('label', ''), c = document.createElement('input');
-      c.type = 'checkbox'; c.value = n; c.checked = datos.apps.includes(n);
-      l.append(c, n === 'Otra' ? 'Otra app' : n); return l;
+    $('#apps').replaceChildren(...APPS.map(([a]) => {
+      const l = crear('label', a === 'Otra' ? 'Otra app' : a), c = document.createElement('input');
+      c.type = 'checkbox'; c.value = a; c.checked = d.apps.includes(a);
+      c.onchange = pintar; l.append(c); return l;
     }));
-    const manana = new Date(hoy); manana.setDate(manana.getDate() + 1);
+    const manana = new Date(); manana.setDate(manana.getDate() + 1);
     $('#vuelta').min = R.dia(manana);
-    if (activo) $('#vuelta').value = datos.vuelta;
+    $('#vuelta').value = activo(d) ? d.vuelta : '';
+    $('#vuelta').oninput = pintar;
+    $('#notaApps').hidden = !rapida;
 
+    const elegidas = () => [...document.querySelectorAll('#apps input:checked')].map(c => c.value);
+    const fechaBien = () => !!$('#vuelta').value && R.diasHasta($('#vuelta').value, new Date()) > 0;
+
+    function pintar() {
+      const paso = pasos[n], ultimo = n === pasos.length - 1;
+      document.querySelectorAll('#guia section').forEach(x => { x.hidden = x.dataset.paso !== paso; });
+      $('#progreso i').style.width = (n + 1) / pasos.length * 100 + '%';
+      $('#progreso').setAttribute('aria-valuemax', pasos.length);
+      $('#progreso').setAttribute('aria-valuenow', n + 1);
+      $('#errorFecha').hidden = !$('#vuelta').value || fechaBien();
+      $('#activar').classList.toggle('principal', !activado);
+      $('#activar').textContent = activado ? 'Guardar de nuevo' : 'Guardar y activar';
+      $('#siguiente').textContent = ultimo ? 'Listo' : 'Siguiente';
+      $('#siguiente').disabled = (paso === 'apps' && !elegidas().length) ||
+        (paso === 'fecha' && !fechaBien()) || (paso === 'activar' && !activado);
+      /* Si iOS recarga la página al volver de Atajos, se retoma acá. */
+      if (activado) sessionStorage.setItem(PASO, paso);
+    }
+    const mover = m => { n += m; pintar(); scrollTo(0, 0); };
+    const salir = () => { sessionStorage.removeItem(PASO); inicio(); scrollTo(0, 0); };
+
+    $('#atras').onclick = () => n ? mover(-1) : salir();
+    $('#cerrar').onclick = salir;
+    $('#siguiente').onclick = () => {
+      if (pasos[n] === 'fecha') activado = false;
+      if (n < pasos.length - 1) return mover(1);
+      cambiar(x => { x.listo = true; }); salir();
+    };
     $('#activar').onclick = e => {
       const vuelta = $('#vuelta').value;
-      const apps = [...document.querySelectorAll('#apps input:checked')].map(c => c.value);
-      const error = !apps.length ? 'Elegí al menos una app en el paso 1.'
-        : !vuelta ? 'Falta la fecha de regreso en el paso 1.'
-          : R.diasHasta(vuelta, new Date()) < 1 ? 'La fecha de regreso tiene que ser desde mañana.' : '';
-      $('#errorConfig').textContent = error; $('#errorConfig').hidden = !error;
-      if (error) { e.preventDefault(); return; }
-      cambiar(d => { d.vuelta = vuelta; d.apps = apps; });
+      cambiar(x => { x.vuelta = vuelta; x.apps = elegidas(); });
       e.currentTarget.href = R.urlAtajo(R.regla(vuelta));
-    };
-    $('#apagar').onclick = e => {
-      cambiar(d => { d.vuelta = null; });
-      e.currentTarget.href = R.urlAtajo(R.regla(null));
-      setTimeout(() => { $('#apagar').hidden = true; $('#estado').textContent = 'Freno apagado';
-        $('#estadoTexto').textContent = 'Para volver a ponerlo, tocá Guardar y activar.'; }, 0);
+      activado = true; setTimeout(pintar, 0);
     };
 
     const direccion = location.origin + location.pathname + '?vuelta=';
-    $('#direccion').textContent = direccion;
-    $('#copiarDireccion').dataset.copiar = direccion;
+    $('#direccion').textContent = $('#copiarDireccion').dataset.copiar = direccion;
     document.querySelectorAll('[data-copiar]').forEach(b => {
       b.onclick = async () => {
         try { await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = 'Copiado'; }
-        catch { b.textContent = 'Mantené apretado el texto'; }
+        catch { b.textContent = 'Copialo a mano'; }
       };
     });
+    pintar();
+  }
+
+  /* ---------- Resumen ---------- */
+  function panel(d) {
+    ver('#panel');
+    const puesto = activo(d), listo = atajosListos(d), hoy = R.dia(new Date());
+    const fecha = (x, o) => new Date(x + 'T12:00').toLocaleDateString('es-AR', o);
+    $('#estado').textContent = puesto ? `Hasta el ${fecha(d.vuelta, { weekday: 'long', day: 'numeric', month: 'long' })}` : 'Freno apagado';
+    $('#estadoTexto').textContent = !puesto ? 'Poné una fecha para volver a usarlo.'
+      : !listo ? 'Falta la automatización de Atajos para que empiece a frenar.'
+        : !d.intentos.length ? 'Todavía no saltó. Abrí una app del trabajo para probarlo.'
+          : `${d.apps.map(a => a === 'Otra' ? 'otra app' : a).join(', ')}. Ese día se apaga solo.`;
+    $('#terminar').hidden = !puesto || listo;
+    $('#terminar').onclick = () => guia('atajo');
+
+    $('#resumen').hidden = !d.intentos.length;
+    const r = R.resumen(d.intentos, hoy);
+    $('#hoyIntentos').textContent = r.intentos;
+    $('#hoyEvitados').textContent = r.evitados;
+    $('#hoyEntradas').textContent = r.entradas;
+    const dias = [...new Set(d.intentos.map(i => i.dia))].sort().reverse();
+    $('#dias').replaceChildren(...dias.map(x => {
+      const y = R.resumen(d.intentos, x), li = document.createElement('li');
+      li.append(crear('b', x === hoy ? 'Hoy' : fecha(x, { weekday: 'long', day: 'numeric', month: 'short' })),
+        crear('p', `${veces(y.intentos, 'intento', 'intentos')}, ${veces(y.entradas, 'entrada', 'entradas')}`),
+        ...y.motivos.map(m => crear('p', `“${m}”`)));
+      return li;
+    }));
+
+    $('#cambiar').onclick = () => guia();
+    $('#verGuia').hidden = !puesto || !listo;
+    $('#verGuia').onclick = () => guia('atajo');
+    $('#apagar').hidden = !puesto;
+    $('#apagar').onclick = e => {
+      cambiar(x => { x.vuelta = null; });
+      e.currentTarget.href = R.urlAtajo(R.regla(null));
+      setTimeout(() => panel(leer()), 0);
+    };
   }
 
   /* ---------- Arranque ---------- */
@@ -170,7 +221,10 @@
     history.replaceState(null, '', id ? '?intento=' + id : './');
   }
   const abierto = datos.intentos.find(i => i.id === id && i.fin === null);
-  if (abierto && datos.vuelta && R.diasHasta(datos.vuelta, new Date()) > 0) pausa(id, datos); else panel(datos);
+  const retomar = sessionStorage.getItem(PASO);
+  if (abierto && activo(datos)) pausa(id, datos);
+  else if (retomar && activo(datos)) guia(retomar);
+  else inicio();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
 })();

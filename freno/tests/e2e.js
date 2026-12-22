@@ -3,7 +3,7 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium, devices } = require('playwright');
 const RAIZ = path.resolve(__dirname, '..'), fotos = process.argv[2];
-const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 let ok = 0, mal = 0;
 const check = (n, c, d = '') => { c ? ok++ : mal++; console.log(`  ${c ? '✓' : '✗'} ${n}${c ? '' : ' → ' + d}`); };
 
@@ -34,13 +34,30 @@ const check = (n, c, d = '') => { c ? ok++ : mal++; console.log(`  ${c ? '✓' :
 
   console.log('\nConfiguración');
   await p.goto(URL0);
-  check('arranca en la configuración', await ve('#ajustes') && !(await ve('#pausa')));
-  await foto('1-config');
-  await p.tap('#activar');
-  check('sin fecha no activa', !(await p.evaluate(() => window.destino)) && await ve('#errorConfig'));
-  await p.fill('#vuelta', '2026-12-31'); await p.tap('#activar');
+  check('arranca en la bienvenida', await ve('#bienvenida') && !(await ve('#pausa')));
+  await foto('1-bienvenida'); await p.tap('#empezar');
+  await foto('1a-apps');
+  for (const c of ['Slack', 'Gmail', 'Teams']) await p.tap(`#apps input[value=${c}]`);
+  check('sin apps no avanza', await p.isDisabled('#siguiente'));
+  for (const c of ['Slack', 'Gmail', 'Teams']) await p.tap(`#apps input[value=${c}]`);
+  await p.tap('#siguiente');
+  check('sin fecha no avanza', await p.isDisabled('#siguiente'));
+  await p.fill('#vuelta', '2026-12-22');
+  check('hoy no sirve como regreso', await p.isDisabled('#siguiente') && await ve('#errorFecha'));
+  await p.fill('#vuelta', '2026-12-31'); await foto('1b-fecha'); await p.tap('#siguiente');
+  await foto('1c-atajo'); await p.tap('#siguiente');
+  check('sin activar no avanza', await p.isDisabled('#siguiente'));
+  await p.tap('#activar'); await p.clock.runFor(10);
   check('la regla sale hacia Atajos', JSON.stringify((await destino()).regla) === '{"pase":0,"vuelta":202612310000}');
+  await foto('1d-activar'); await p.reload();
+  check('si iOS recarga, retoma el mismo paso', await ve('#activar') && await p.isEnabled('#siguiente'));
+  await p.tap('#siguiente');
   check('el paso de Atajos muestra esta dirección', (await p.textContent('#direccion')).includes(URL0 + '?vuelta='));
+  await foto('1e-automatizacion');
+  await p.tap('#cerrar');
+  check('a medio configurar, lo dice', await ve('#terminar'));
+  await p.tap('#terminar'); await p.tap('#siguiente'); await p.tap('#siguiente'); await p.tap('#siguiente');
+  check('termina en el resumen', await ve('#panel') && !(await ve('#terminar')));
 
   console.log('\nPausa');
   await abrirApp();
@@ -86,10 +103,13 @@ const check = (n, c, d = '') => { c ? ok++ : mal++; console.log(`  ${c ? '✓' :
   check('datos borrados: recupera la fecha', (await db()).vuelta === '2026-12-31' && await ve('#pausa'));
   await p.evaluate(() => localStorage.setItem('freno_v1', '{roto')); await abrirApp();
   check('datos corruptos: igual funciona', await ve('#pausa'));
-  await p.goto(URL0); await p.tap('#ajustes summary'); await p.tap('#apagar');
+  await p.goto(URL0); await p.tap('#apagar'); await p.clock.runFor(10);
   check('apagar deja una regla que no frena', (await destino()).regla.vuelta === 0 && (await db()).vuelta === null);
+  await p.tap('#cambiar'); await p.tap('#siguiente'); await p.fill('#vuelta', '2026-12-30'); await p.tap('#siguiente');
+  await p.tap('#activar'); await p.clock.runFor(10); await p.tap('#siguiente');
+  check('cambiar la fecha son tres pasos', await ve('#panel') && (await db()).vuelta === '2026-12-30');
   await p.clock.setSystemTime(new Date('2027-01-02T10:00:00-03:00')); await abrirApp();
-  check('después de la vuelta no frena', !(await ve('#pausa')) && await ve('#panel'));
+  check('después de la vuelta no frena', !(await ve('#pausa')) && /Ya volviste/.test(await p.textContent('#bienvenida')));
   await p.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise(r => {
     if (navigator.serviceWorker.controller) r(); else navigator.serviceWorker.oncontrollerchange = r; })));
   await p.clock.setSystemTime(new Date('2026-12-23T10:00:00-03:00'));

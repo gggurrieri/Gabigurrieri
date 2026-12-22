@@ -1,7 +1,8 @@
 /* Primero la red, la caché de respaldo. ignoreSearch porque cada intento llega
    con una dirección distinta, y por eso tampoco se guarda la dirección completa. */
-const CACHE = 'freno-1';
-const ASSETS = ['./', './assets/styles.css', './assets/reglas.js', './assets/app.js', './assets/icon.svg'];
+const CACHE = 'freno-2';
+const ASSETS = ['./', './assets/styles.css', './assets/reglas.js', './assets/app.js', './assets/icon.svg',
+  './assets/fuentes/outfit-latin.woff2'];
 
 self.addEventListener('install', e =>
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())));
